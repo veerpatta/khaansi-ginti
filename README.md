@@ -92,3 +92,5 @@ streamlit run app.py
 
 Counting works offline (the 4 MB AI ear file downloads once). Gemini is optional: copy `my_keys.example.env` to `my_keys.env` and add your own key. `python test_brain.py` runs 12 checks.
  On Windows you can also double-click `1_install.bat` and then `2_start.bat`.
+
+_The live site deploys automatically from the `website/` folder of this repo (Vercel)._
