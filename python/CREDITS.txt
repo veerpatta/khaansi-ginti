@@ -1,0 +1,2 @@
+Sample recordings: from the open "Coswara" data by IISc Bangalore (CC BY 4.0), https://github.com/iiscleap/Coswara-Data
+AI ear: YAMNet by Google (Apache 2.0), downloaded by 1_install.bat into yamnet.tflite

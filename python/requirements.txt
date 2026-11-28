@@ -1,0 +1,7 @@
+streamlit>=1.52
+numpy
+pandas
+altair
+sounddevice
+requests
+ai-edge-litert
