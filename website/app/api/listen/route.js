@@ -1,6 +1,6 @@
 // Optional "second opinion": Gemini listens to a SHORT test recording and counts coughs.
 // Used only for the live test (not the night watch). Nothing is saved.
-const MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"];
+const MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest"];
 const ASK = `This is a short recording from a laptop microphone, maybe in a noisy hall.
 Count every COUGH you hear, including small, quiet or weak coughs and throat clearing.
 Each separate cough sound counts as 1 (a "khu-khu-khu" is 3 coughs).
