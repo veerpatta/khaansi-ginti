@@ -460,7 +460,7 @@ def ai_report(log, night, api_key):
                           "nights_with_cough": nights_with_cough(log)})
     body = {"contents": [{"parts": [{"text": AI_QUESTION.format(numbers=numbers)}]}],
             "generationConfig": {"temperature": 0.3}}
-    for model in ["gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"]:
+    for model in ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash-lite"]:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         try:
             r = requests.post(url, headers={"x-goog-api-key": api_key}, json=body, timeout=20)
@@ -506,7 +506,7 @@ def gemini_count(samples, rate, api_key):
     body = {"contents": [{"parts": [{"inlineData": {"mimeType": "audio/wav", "data": wav}},
                                     {"text": GEMINI_ASK}]}],
             "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}
-    for model in ["gemini-2.5-flash", "gemini-2.5-flash-lite"]:
+    for model in ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest"]:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         try:
             r = requests.post(url, headers={"x-goog-api-key": api_key}, json=body, timeout=15)

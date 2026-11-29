@@ -23,7 +23,7 @@ export async function POST(req) {
   const numbers = JSON.stringify({ total_coughs: body.total, busiest_hour: body.busiestHour,
     coughs_each_hour: body.hours, nights_with_cough: body.nights });
   let last = "";
-  for (const key of keys) for (const model of ["gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"]) {
+  for (const key of keys) for (const model of ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash-lite"]) {
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
