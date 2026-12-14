@@ -1,4 +1,5 @@
-// brain.js - the same steps as Crystal's Python brain (khaansi_brain.py, version 2)
+// brain.js - the same steps as Crystal's Python brain (khaansi_brain.py, version 4: trained cough brain)
+import COUGH_BRAIN from "./learned_cough_ear.json";
 // 1 CLEAN the steady room sound, 2 SLICE into 20 ms, 3 FIND bursts (split khu-khu-khu),
 // 4 JUDGE: rules + the AI ear (Google's YAMNet, runs inside this browser, sound never leaves)
 export const RATE = 16000;
@@ -6,8 +7,8 @@ export const SLICE_SECONDS = 0.02;
 export const START_DB = 6, END_DB = 4, PEAK_DB = 8, NEW_BLAST_DB = 10, QUIET_COUGH_DB = 4;
 export const SHORTEST_COUGH = 0.06;   // rule 1: loud part shorter = clap or knock
 export const LONGEST_COUGH = 1.2;     // rule 2: longer = talking or music
-export const AI_SAYS_COUGH = 0.3;     // rule 3: AI cough score around the burst
-export const AI_SAYS_COUGH_ALONE = 0.2;
+export const AI_SAYS_COUGH = 0.96;    // rule 3 (v4): our trained cough brain's score around the burst
+export const AI_SAYS_COUGH_ALONE = 0.96;
 const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite";
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-audio@1.2.3/wasm";
 
@@ -123,7 +124,7 @@ export function loadAiEar() {
       const { AudioClassifier, FilesetResolver } = await import("@mediapipe/tasks-audio");
       const files = await FilesetResolver.forAudioTasks(WASM_URL);
       return await AudioClassifier.createFromOptions(files, {
-        baseOptions: { modelAssetPath: MODEL_URL }, scoreThreshold: 0, categoryAllowlist: ["Cough", "Throat clearing"],
+        baseOptions: { modelAssetPath: MODEL_URL }, scoreThreshold: 0, maxResults: -1,
       });
     } catch (e) { console.warn("AI ear not loaded", e); return null; }
   })();
@@ -134,7 +135,11 @@ function aiScore(ear, x, a, b) {
   for (let i = a, j = 0; i < b && j < 15600; i++, j++) clip[j] = i >= 0 && i < x.length ? x[i] : 0;
   const res = ear.classify(clip, RATE);
   const cats = res?.[0]?.classifications?.[0]?.categories || [];
-  return cats.reduce((s, c) => s + (c.categoryName === "Cough" || c.categoryName === "Throat clearing" ? c.score : 0), 0);
+  // v4: our own small cough brain (trained on 7,000 real recordings) reads 20 of the 521 sound scores.
+  const score = {}; for (const c of cats) score[c.categoryName] = c.score;
+  let total = COUGH_BRAIN.bias;
+  for (const [name, weight] of Object.entries(COUGH_BRAIN.weights)) total += weight * Math.log((score[name] || 0) + 0.001);
+  return 1 / (1 + Math.exp(-total));
 }
 function hissShare(x, a, b) {
   let n = 1; while (n < b - a) n <<= 1;
