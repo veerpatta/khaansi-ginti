@@ -90,7 +90,7 @@ with tab_test:
                 st.session_state["test_sound"] = brain.read_wav(clip.getvalue())
         st.info("Rule 1: loud part shorter than 0.06 s = clap or knock.  "
                 "Rule 2: longer than 1.2 s = talking.  "
-                "Rule 3: the AI ear (YAMNet, on this laptop) gives a cough score. 0.3 or more = cough. "
+                "Rule 3: the AI ear (YAMNet, on this laptop) listens, and our own trained cough brain gives a cough score. 0.96 or more = cough. "
                 "It also catches quiet coughs that are only a little louder than the room.")
         if brain.load_ai_ear() is None:
             st.warning("AI ear not found (run 1_install.bat once with internet). "

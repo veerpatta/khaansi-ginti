@@ -149,7 +149,7 @@ export default function Home() {
             {recording ? "⏹ Stop and count" : "🎤 Start listening"}</button>
           <div className="meter"><div style={{ width: `${level * 100}%` }} /></div>
           <ul className="rules"><li><b>Rule 1:</b> loud part shorter than 0.06 s = clap or knock</li>
-            <li><b>Rule 2:</b> longer than 1.2 s = talking</li><li><b>Rule 3:</b> the AI ear (YAMNet) gives a cough score. 0.3 or more = cough. It also catches quiet coughs.</li></ul>
+            <li><b>Rule 2:</b> longer than 1.2 s = talking</li><li><b>Rule 3:</b> the AI ear (YAMNet) hears the sound and our own trained cough brain gives a cough score. 0.96 or more = cough. It also catches quiet coughs.</li></ul>
           <label className="muted"><input type="checkbox" style={{ width: "auto", marginRight: 6 }} checked={gem} onChange={e => { setGem(e.target.checked); try { localStorage.setItem("kg_gem", e.target.checked ? "on" : "off"); } catch {} }} /> 🤖 Also use Gemini AI for this test (needs internet; only this test sound is sent, never at night).</label>
           <p className="muted">{ear === "on" ? "🧠 AI ear ready (runs in this browser, sound never leaves)" : ear === "loading" ? "🧠 Loading the AI ear…" : "AI ear could not load. Using the simple rules only."}</p>
         </div>
@@ -193,7 +193,7 @@ export default function Home() {
         <ol><li>First the steady room sound (fan, crowd hum) is removed, like noise-cancelling.</li>
           <li>The sound is cut into 20 ms slices. Each slice gets a loudness number.</li>
           <li>The normal room level is measured. A sound 6 dB louder starts a burst. A new blast inside a burst = a new cough (khu-khu-khu = 3).</li>
-          <li>Each burst goes through 3 rules: not too short (clap), not too long (talking), and the AI ear (Google's YAMNet, runs in this browser) must give a cough score of 0.3 or more. The AI ear also listens everywhere, so a quiet cough it is sure about is counted too.</li>
+          <li>Each burst goes through 3 rules: not too short (clap), not too long (talking), and the AI ear (Google's YAMNet, runs in this browser) hears it, then our own cough brain (trained on 7,000 real recordings from the internet) must give a cough score of 0.96 or more. The AI ear also listens everywhere, so a quiet cough it is sure about is counted too.</li>
           <li>Live test only, if switched on: Gemini (Google's AI) also listens to the test sound, and the app combines both into one answer. If the two counts are far apart (2 or more), Gemini decides, because in our tests it heard better in a loud hall. At night no sound is ever sent.</li>
           <li>Every hour's count is saved. In the morning you get a chart to show the doctor.</li></ol>
         <p><b>Why?</b> In Rajsamand's marble belt, many workers cough for years and say "bas khaansi hai". A chart of real numbers helps a family decide to go for a free check-up.</p>
