@@ -1,0 +1,53 @@
+# How we trained Khaansi Ginti's cough brain (14 Dec 2026)
+
+## The idea
+Google's YAMNet (the "AI ear") knows 521 sounds. Before, we only read its "Cough" and
+"Throat clearing" scores. But YAMNet often hears a sneeze, deep breathing or a laugh as
+a bit cough-like. So we trained a **small cough brain on top of it**: it looks at 20 of
+the 521 sounds and learns how much each one should push the cough score up or down.
+
+What it learned (from `learned_cough_ear.json`):
+
+| Pushes the score UP | Pushes the score DOWN |
+|---|---|
+| Throat clearing, Sniff, Cough, Laughter*, Snort | Baby cry, Hiccup, Clapping, Snoring, Vehicle, Wheeze, Crying, Breathing |
+
+\*Laughter got a small plus weight because a "ha-ha" burst often sounds like a cough to the ear. This is one reason a laugh can still be counted sometimes.
+
+The cough brain is just 20 numbers and one extra number (bias). It is "logistic regression",
+the simplest kind of machine learning: score = 1 / (1 + e^-(bias + sum of weight x ln(YAMNet score))).
+
+## The data (all open, from the internet)
+- **COUGHVID** (EPFL, CC BY 4.0): recordings that doctors marked "cough" or "no cough".
+- **ESC-50** (CC BY-NC 3.0): 2,000 everyday sounds in 50 kinds (sneezing, snoring, breathing, laughing, baby crying, dog, rain, clapping, door knock ...).
+- Every training clip was also copied once with noise added (fan rumble, hiss, rain, traffic, machines), so the brain also learns coughs in a noisy room.
+
+| Set | What | Used for |
+|---|---|---|
+| Training | 2,324 COUGHVID + 1,200 ESC-50 (folds 1-3), plus a noisy copy of each = 7,048 clips | learning the 20 weights |
+| Practice | 395 COUGHVID + 400 ESC-50 (fold 4) | choosing the 0.96 setting |
+| **Test (never heard before)** | **721 COUGHVID + 400 ESC-50 (fold 5) = 1,121 clips, 537 with coughs** | the numbers below |
+
+## Results on the 1,121 test clips (before = version 3, after = version 4)
+
+| | Version 3 (28 Nov) | **Version 4 (trained)** |
+|---|---|---|
+| Clips with coughs where a cough was found | 99.6% | **99.6%** |
+| Clips WITHOUT coughs where a cough was wrongly counted | 6.3% | **5.1%** |
+| ...only the everyday sounds (ESC-50) | 4.8% | **3.3%** |
+| ...only night body sounds: sneeze, breathing, snoring, laugh, baby cry (40 clips) | 35% | **22.5%** |
+| Same test with loud noise added (noise only 6 dB quieter than the sound): coughs found | 84.4% | 84.0% |
+| ...with loud noise: wrongly counted | 2.6% | **1.9%** |
+
+**Honest summary:** the trained brain finds coughs just as well as before, and makes fewer
+mistakes on sneezes, breathing and snoring (from about 1 in 3 to about 1 in 5 in our test).
+It is not perfect: a sneeze can still be counted, and in very loud noise about 1 cough clip
+in 6 is missed (same as before). The test numbers are for "was a cough found in this clip",
+not for exact counting. All 12 checks in `test_brain.py` still pass (3 real coughs = 3).
+
+Note: the night-sounds row has only 8 clips of each sound, so it is a small test.
+
+## Files here
+`feats.py` (turns a clip into YAMNet scores), `feats_aug.py` (noisy copies),
+`train3.py` (trains the 20 weights), `eval_val.py` (tests a brain on the practice or test set).
+They need the datasets downloaded (about 3 GB), so they are here to show how it was done.

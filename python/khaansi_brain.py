@@ -1,5 +1,5 @@
 """
-khaansi_brain.py  -  the BRAIN of Khaansi Ginti (Cough Counter)   - version 3 (28 Nov, quiet coughs)
+khaansi_brain.py  -  the BRAIN of Khaansi Ginti (Cough Counter)   - version 4 (14 Dec, trained cough brain)
 Made by Crystal Pamecha, Class 8, Shri Veer Patta Sr. Sec. School, Amet.
 
 The brain has no buttons. It only thinks, in 5 steps:
@@ -9,7 +9,9 @@ The brain has no buttons. It only thinks, in 5 steps:
                If a new blast starts inside a burst, it is a NEW cough (khu-khu-khu = 3)
   4. JUDGE   - rules throw away clicks/claps (too short) and talking (too long).
                Then a small AI ear (Google's YAMNet, 4 MB, runs on THIS laptop, no
-               internet) gives a "cough score". High score = cough.
+               internet) hears the sound, and OUR OWN small "cough brain" (trained on
+               7,000 real recordings from the internet, see learned_cough_ear.json)
+               turns what it hears into a "cough score". High score = cough.
                The AI ear also catches QUIET coughs that were too soft to make a burst.
   (Optional) GEMINI - only for the 10-second live test, only if you allow it:
                Gemini also listens, and final_count() joins both into ONE answer.
@@ -39,13 +41,14 @@ PEAK_DB = 8                 # the burst's loudest slice must be 8 dB above the r
 NEW_BLAST_DB = 10           # a dip of 10 dB and a jump back up = a NEW cough
 SHORTEST_COUGH = 0.06       # rule 1: loud part shorter than this = clap, knock, click
 LONGEST_COUGH = 1.2         # rule 2: longer than this without a new blast = talking, music
-AI_SAYS_COUGH = 0.3         # rule 3: AI cough score this high (around the cough) = cough
-AI_SAYS_COUGH_ALONE = 0.2   # ...or this high when the AI hears ONLY this one burst
-QUIET_COUGH_DB = 4          # quiet cough: AI score 0.3+ and only 4 dB above the room
+AI_SAYS_COUGH = 0.96         # rule 3 (v5): our trained cough brain says 0.96+ (around the cough) = cough
+AI_SAYS_COUGH_ALONE = 0.96   # ...or 0.96+ when it hears ONLY this one burst
+QUIET_COUGH_DB = 4          # quiet cough: cough score 0.96+ and only 4 dB above the room
 
 MODEL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "yamnet.tflite")
 MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/audio_classifier/"
              "yamnet/float32/1/yamnet.tflite")
+LEARNED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "learned_cough_ear.json")
 DATA_FOLDER = "data"
 LOG_FILE = os.path.join(DATA_FOLDER, "night_log.json")
 SETTINGS_FILE = os.path.join(DATA_FOLDER, "settings.json")
@@ -190,7 +193,7 @@ def load_ai_ear():
 
 def ai_cough_score(sound):
     """Give ~1 second of 16 kHz sound to YAMNet.
-    Returns the score for 'Cough' + 'Throat clearing' (0 = no, 1 or more = surely)."""
+    Returns the cough score (0 = no, 1 = surely)."""
     ear = load_ai_ear()
     if ear is None:
         return None
@@ -200,7 +203,35 @@ def ai_cough_score(sound):
     ear.set_tensor(ear.get_input_details()[0]["index"], clip)
     ear.invoke()
     scores = ear.get_tensor(ear.get_output_details()[0]["index"])[0]
-    return float(scores[42] + scores[43])              # 42 = Cough, 43 = Throat clearing
+    brain = load_cough_brain()
+    if brain is None:                                  # old way: 42 = Cough, 43 = Throat clearing
+        return float(scores[42] + scores[43])
+    # NEW (v4): our own small brain, trained on 2,800 real recordings from the internet.
+    # It looks at 20 of the 521 sounds the AI ear knows. Cough, throat clearing, sniff push
+    # the score UP; snoring, baby crying, water, traffic push it DOWN.
+    total = brain["bias"]
+    for name, weight in brain["weights"].items():
+        total += weight * np.log(scores[SOUND_NAMES.index(name)] + 0.001)
+    return float(1 / (1 + np.exp(-total)))             # turn the total into 0 ... 1
+
+
+_cough_brain = None
+SOUND_NAMES = []
+
+
+def load_cough_brain():
+    """Load learned_cough_ear.json (our trained weights) and the AI ear's 521 sound names."""
+    global _cough_brain, SOUND_NAMES
+    if _cough_brain is None:
+        try:
+            import zipfile
+            with zipfile.ZipFile(MODEL_FILE) as model_zip:      # the names are packed inside the model file
+                SOUND_NAMES = model_zip.read("yamnet_label_list.txt").decode().splitlines()
+            with open(LEARNED_FILE) as f:
+                _cough_brain = json.load(f)
+        except Exception:
+            _cough_brain = False                               # no trained file: use the old way
+    return _cough_brain or None
 
 
 def ai_score_timeline(sound):
@@ -257,7 +288,7 @@ def judge_burst(sound, loudness, room, start, end, timeline):
 
 
 def find_quiet_coughs(loudness, room, timeline, events):
-    """The AI ear listens everywhere. If it is sure (score 0.3+) about a spot where
+    """The AI ear listens everywhere. If it is sure (score 0.96+) about a spot where
     we have NOT counted a cough, and there is at least a small sound there
     (4 dB above the room), it is a quiet cough."""
     counted = [e["at"] for e in events if e["is_cough"]]

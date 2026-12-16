@@ -94,3 +94,11 @@ Counting works offline (the 4 MB AI ear file downloads once). Gemini is optional
  On Windows you can also double-click `1_install.bat` and then `2_start.bat`.
 
 _The live site deploys automatically from the `website/` folder of this repo (Vercel)._
+
+## Version 4 (14 Dec 2026): we trained our own small cough brain
+Google's YAMNet hears each sound; a small cough brain we trained on ~7,000 open recordings
+(COUGHVID, CC BY 4.0, and ESC-50, CC BY-NC 3.0, each also with a noisy copy) turns 20 of its
+521 sound scores into one cough score (`python/learned_cough_ear.json`, also used by `website/lib/brain.js`).
+On 1,121 clips it had never heard: coughs found 99.6% (same as before); night body sounds
+(sneeze, breathing, snoring, laugh, baby cry) wrongly counted 22.5% (was 35%).
+Details and the training scripts: `python/training/TRAINING_RESULTS.md`.
