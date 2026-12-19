@@ -201,7 +201,7 @@ export default function Home() {
         <p className="muted">Inspired by Wadhwani AI "Cough Against TB" and Google's HeAR research.</p>
       </section>}
 
-      <footer>Made by <b>Crystal Pamecha</b>, Class 8 · Shri Veer Patta Senior Secondary School, Amet · <a href="https://vpps.co.in">vpps.co.in</a><br /><small>Online version of the Python project · {SITE} · <a href="/stage">🎙️ Stage mode (2 mics)</a> · <a href="/try">📱 Try on a phone</a></small></footer>
+      <footer>Made by <b>Crystal Pamecha</b>, Class 8 · Shri Veer Patta Senior Secondary School, Amet · <a href="https://vpps.co.in">vpps.co.in</a><br /><small>Online version of the Python project · {SITE} · <a href="/stage">🎙️ Stage mode</a> · <a href="/try">📱 Try on a phone</a></small></footer>
     </main>
   );
 }
