@@ -49,3 +49,12 @@ export function join(chunks) {
   const n = chunks.reduce((a, c) => a + c.length, 0), out = new Float32Array(n);
   let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; } return out;
 }
+
+// Record a few seconds from one mic. onLevel(0..1) for the meter, onLeft(seconds left) for the countdown.
+export async function record(seconds, onLevel, onLeft) {
+  const chunks = [];
+  const m = await openOne(c => { chunks.push(c); let p = 0; for (const v of c) p += v * v; onLevel?.(Math.min(1, Math.sqrt(p / c.length) * 8)); });
+  for (let s = seconds; s > 0; s--) { onLeft?.(s); await new Promise(r => setTimeout(r, 1000)); }
+  onLeft?.(0); m.stop(); onLevel?.(0);
+  return { samples: join(chunks), rate: m.rate };
+}

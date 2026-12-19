@@ -1,131 +1,146 @@
 "use client";
-// Stage mode for the Grand Finale: two beds, two mics, live counters on the big screen.
+// Stage mode for the Grand Finale: ONE microphone, live counters on the big screen (rebuilt 19 Dec 2026).
+// Each judge teaches the app their cough (tap their name, cough 3 times). Then every cough goes to the
+// person it sounds most like, or to "Not sure" when two people sound too alike. No guessing.
 import { useEffect, useRef, useState } from "react";
 import * as brain from "../../lib/brain";
-import { listMics, askMicPermission, openBeds } from "../../lib/mic";
+import { openOne } from "../../lib/mic";
 import * as stageBrain from "../../lib/stage";
+import { whose } from "../../lib/whose";
 const { listenWindow, WINDOW_SECONDS, STEP_SECONDS } = stageBrain;
 
-const NICE = { "Too short (clap or knock)": "👏 clap or knock", "Too long (talking or music)": "🗣️ talking", "AI: not a cough": "🔊 a sound, not a cough",
-  "Hum, not hiss (voice)": "🗣️ voice", "Does not start with a blast": "🔊 a sound, not a cough" };
+const TEACH_SECONDS = 6;
+const COLORS = ["#0b6e6e", "#c2410c", "#6d28d9"];
+const NICE = r => r.startsWith("Too short") ? "👏 clap or knock" : r.startsWith("Too long") ? "🗣️ talking" : "🔊 a sound, not a cough";
+const START = ["Judge 1", "Judge 2"];
 
 export default function Stage() {
-  const [mics, setMics] = useState([]);
-  const [mode, setMode] = useState("two");
-  const [ids, setIds] = useState(["", ""]);
-  const [names, setNames] = useState(["Dadi", "Bhaiya"]);
-  const [on, setOn] = useState(false);
-  const [counts, setCounts] = useState([0, 0]);
-  const [flash, setFlash] = useState([0, 0]);
-  const [levels, setLevels] = useState([0, 0]);
+  const [people, setPeople] = useState(START.map(name => ({ name, prints: [] })));
+  const [counts, setCounts] = useState([0, 0, 0]);
+  const [unsure, setUnsure] = useState(0);
+  const [flash, setFlash] = useState({});
+  const [level, setLevel] = useState(0);
   const [ticker, setTicker] = useState([]);
+  const [on, setOn] = useState(false);
+  const [teaching, setTeaching] = useState(null);     // {who, until}
   const [ear, setEar] = useState("loading");
   const [error, setError] = useState("");
-  const [info, setInfo] = useState("");
+  const [, tick] = useState(0);
   const live = useRef(null), buf = useRef({ chunks: [], got: 0, used: 0 }), counted = useRef([]), busy = useRef(false);
+  const peopleRef = useRef(people), lessons = useRef([]);   // lessons: [{who, from, to}] in seconds since listening began
+  peopleRef.current = people;
 
   useEffect(() => {
     brain.loadAiEar().then(e => setEar(e ? "on" : "off")); window.__kgStage = stageBrain;
-    try { const s = JSON.parse(localStorage.getItem("kg_stage") || "{}"); if (s.mode) setMode(s.mode); if (s.ids) setIds(s.ids); if (s.names) setNames(s.names); } catch {}
-    listMics().then(setMics).catch(() => {});
+    try { const s = JSON.parse(localStorage.getItem("kg_stage1") || "{}"); if (s.names?.length) setPeople(s.names.map(name => ({ name, prints: [] }))); } catch {}
+    const t = setInterval(() => tick(x => x + 1), 500); return () => clearInterval(t);
   }, []);
-  useEffect(() => { try { localStorage.setItem("kg_stage", JSON.stringify({ mode, ids, names })); } catch {} }, [mode, ids, names]);
-
-  async function findMics() {
-    setError("");
-    try { await askMicPermission(); setMics(await listMics()); } catch { setError("Microphone not allowed. Click the 🔒 next to the address and allow the mic."); }
-  }
+  useEffect(() => { try { localStorage.setItem("kg_stage1", JSON.stringify({ names: people.map(p => p.name) })); } catch {} }, [people]);
+  useEffect(() => { if (teaching && Date.now() > teaching.until) setTeaching(null); });
 
   async function start() {
-    setError(""); setCounts([0, 0]); setTicker([]); counted.current = []; buf.current = { chunks: [], got: 0, used: 0 };
+    setError(""); buf.current = { chunks: [], got: 0, used: 0, rate: 48000 }; counted.current = []; lessons.current = [];
     try {
-      const m = await openBeds(mode, ids, chunk => {
-        const b = buf.current; b.chunks.push(chunk); b.got += chunk[0].length;
-        setLevels(chunk.map(c => { let p = 0; for (const v of c) p += v * v; return Math.min(1, Math.sqrt(p / c.length) * 8); }));
+      const m = await openOne(chunk => {
+        const b = buf.current; b.chunks.push(chunk); b.got += chunk.length;
+        let p = 0; for (const v of chunk) p += v * v; setLevel(Math.min(1, Math.sqrt(p / chunk.length) * 8));
         if (!busy.current && b.got - b.used >= m.rate * STEP_SECONDS) think(m.rate);
       });
-      live.current = m; setOn(true);
-      setInfo(mode === "split" && m.channels[0] < 2 ? "⚠️ This receiver sends only ONE channel. Both transmitters will count for the first bed. Use 'Two separate mics' instead." : "");
-    } catch (e) { setError("Could not open the microphone(s). Check they are plugged in and allowed. " + (e?.name || "")); }
+      buf.current.rate = m.rate; live.current = m; setOn(true); return true;
+    } catch (e) { setError("Could not open the microphone. Check it is plugged in and allowed (🔒 next to the address). " + (e?.name || "")); return false; }
   }
 
-  async function think(rate, isLast = false) {
+  async function think(rate) {
     busy.current = true;
     const b = buf.current, fresh = (b.got - b.used) / rate;
     const keep = Math.floor(rate * Math.min(10, Math.max(WINDOW_SECONDS, fresh + 1.5)));   // slow laptop? look further back
-    const beds = b.chunks[0]?.length || 0;
-    const parts = []; for (let i = 0; i < beds; i++) parts.push(b.chunks.map(c => c[i]));
-    const joined = parts.map(p => { const n = p.reduce((a, c) => a + c.length, 0), o = new Float32Array(n); let k = 0; for (const c of p) { o.set(c, k); k += c.length; } return o; });
-    const total = b.got, from = Math.max(0, joined[0].length - keep);
-    const windows = joined.map(x => x.slice(from));
-    const startSec = (total - (joined[0].length - from)) / rate;
-    // forget sound older than the window (only numbers are kept)
-    let have = joined[0].length; while (b.chunks.length && have - b.chunks[0][0].length >= rate * 10) { have -= b.chunks[0][0].length; b.chunks.shift(); }
-    b.used = total;
+    const n = b.chunks.reduce((a, c) => a + c.length, 0), all = new Float32Array(n); let o = 0; for (const c of b.chunks) { all.set(c, o); o += c.length; }
+    const from = Math.max(0, n - keep), win = all.slice(from), startSec = (b.got - (n - from)) / rate;
+    let have = n; while (b.chunks.length && have - b.chunks[0].length >= rate * 10) { have -= b.chunks[0].length; b.chunks.shift(); }   // forget old sound
+    b.used = b.got;
     try {
-      const r = await listenWindow(windows, rate, startSec, counted.current, isLast);
-      if (r.coughs.length) {
-        setCounts(c => { const n = [...c]; for (const k of r.coughs) n[k.bed]++; return n; });
-        setFlash(f => { const n = [...f]; for (const k of r.coughs) n[k.bed] = Date.now(); return n; });
+      const r = await listenWindow(win, rate, startSec, counted.current);
+      for (const c of r.coughs) {
+        const t = lessons.current.find(l => c.t >= l.from && c.t <= l.to);
+        if (t) {                                          // teaching time: this cough is a lesson, not a count
+          if (c.print) setPeople(ps => ps.map((p, k) => k === t.who ? { ...p, prints: [...p.prints, c.print].slice(-6) } : p));
+          setFlash(f => ({ ...f, [t.who]: Date.now() })); continue;
+        }
+        const w = whose(c.print, peopleRef.current), k = peopleRef.current.findIndex(p => p.name === w.who);
+        if (k >= 0) { setCounts(x => { const y = [...x]; y[k]++; return y; }); setFlash(f => ({ ...f, [k]: Date.now() })); }
+        else { setUnsure(u => u + 1); setFlash(f => ({ ...f, u: Date.now() })); }
       }
-      if (r.others.length) setTicker(t => {
-        const n = [...t]; for (const o of r.others) if (!n.some(x => Math.abs(x.t - o.t) < 0.6)) n.unshift({ t: o.t, text: NICE[o.reason] || o.reason });
-        return n.slice(0, 4);
-      });
+      if (r.others.length) setTicker(tk => [...r.others.map(o => NICE(o.reason)), ...tk].slice(0, 4));
     } finally { busy.current = false; }
   }
 
-  function stop() { const m = live.current; live.current = null; m?.stop(); setOn(false); setLevels([0, 0]); }
+  function stop() { const m = live.current; live.current = null; m?.stop(); setOn(false); setLevel(0); setTeaching(null); }
+  async function teach(i) {
+    if (!on && !(await start())) return;
+    setPeople(ps => ps.map((p, k) => k === i ? { ...p, prints: [] } : p));
+    const now = buf.current.got / buf.current.rate;
+    lessons.current.push({ who: i, from: now - 0.3, to: now + TEACH_SECONDS });
+    setTeaching({ who: i, until: Date.now() + TEACH_SECONDS * 1000 });
+  }
+  function reset() { setCounts([0, 0, 0]); setUnsure(0); setTicker([]); }
+  function fresh() { reset(); setPeople(ps => ps.map(p => ({ ...p, prints: [] }))); }
   useEffect(() => {
-    const k = e => { if (e.code === "Space" && e.target.tagName !== "INPUT" && e.target.tagName !== "SELECT") { e.preventDefault(); on ? stop() : start(); }
-      if (e.key === "r" && e.target.tagName !== "INPUT") { setCounts([0, 0]); counted.current = []; setTicker([]); } };
+    const k = e => { if (e.target.tagName === "INPUT") return;
+      if (e.code === "Space") { e.preventDefault(); on ? stop() : start(); }
+      if (e.key === "r") reset();
+      const d = +e.key; if (d >= 1 && d <= people.length) teach(d - 1); };
     window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
   });
 
-  const beds = mode === "one" ? 1 : 2, now = Date.now();
+  const now = Date.now(), left = teaching ? Math.max(0, Math.ceil((teaching.until - now) / 1000)) : 0;
+  const ready = people.filter(p => p.prints.length).length;
   return (
     <main className="stage">
       <header className="top">
-        <div><h1>🫁 Khaansi Ginti · Stage</h1><p>One mic per bed. Every cough goes to the bed whose mic heard it louder.</p></div>
+        <div><h1>🫁 Khaansi Ginti · Stage</h1><p>One microphone. It knows whose cough it is from how the cough sounds.</p></div>
         <img src="/vpps-logo.png" alt="Veer Patta school logo" className="logo" />
       </header>
 
-      <section className={`beds b${beds}`}>
-        {Array.from({ length: beds }, (_, i) => (
-          <div key={i} className={`bed ${now - flash[i] < 1200 ? "hit" : ""}`}>
-            <input className="bedname" value={names[i]} onChange={e => { const n = [...names]; n[i] = e.target.value; setNames(n); }} aria-label={`Bed ${i + 1} name`} />
-            <div className="bigcount">{counts[i]}</div>
-            <div className="unit">{counts[i] === 1 ? "cough" : "coughs"}</div>
-            <div className="meter"><div style={{ width: `${(levels[i] || 0) * 100}%` }} /></div>
-            <small className="muted">{i === 0 ? "🎙️ Mic 1" : "🎙️ Mic 2"}</small>
-          </div>))}
+      <section className="steps">
+        <span className={ready ? "done" : "now"}>1 · Each judge taps their name and coughs 3 times</span>
+        <span className={ready ? "now" : ""}>2 · Cough, clap or talk any time</span>
+      </section>
+
+      <section className={`beds b${people.length + 1}`}>
+        {people.map((p, i) => {
+          const t = teaching?.who === i;
+          return (
+            <div key={i} className={`bed ${now - (flash[i] || 0) < 1200 ? "hit" : ""} ${t ? "teaching" : ""}`} style={{ borderColor: t || now - (flash[i] || 0) < 1200 ? COLORS[i] : undefined }}>
+              <input className="bedname" value={p.name} style={{ color: COLORS[i] }} onChange={e => setPeople(ps => ps.map((q, k) => k === i ? { ...q, name: e.target.value } : q))} aria-label={`Person ${i + 1} name`} />
+              <div className="bigcount" style={{ color: COLORS[i] }}>{t ? "🎤" : counts[i]}</div>
+              <div className="unit">{t ? `Cough now… ${left}` : counts[i] === 1 ? "cough" : "coughs"}</div>
+              <div className="dots">{Array.from({ length: 3 }, (_, k) => <i key={k} style={{ background: k < p.prints.length ? COLORS[i] : undefined }} />)}</div>
+              <button onClick={() => teach(i)} disabled={ear === "loading" || !!teaching} style={{ background: COLORS[i], color: "#fff" }}>{p.prints.length ? `🔁 Teach again (${i + 1})` : `🎤 Teach ${p.name} (${i + 1})`}</button>
+            </div>);
+        })}
+        <div className={`bed unsurebed ${now - (flash.u || 0) < 1200 ? "hit" : ""}`}>
+          <div className="bedname">Not sure</div>
+          <div className="bigcount">{unsure}</div>
+          <div className="unit">Too alike, so it does not guess</div>
+        </div>
       </section>
 
       <section className="ticker">
-        {ticker.length ? ticker.map((x, i) => <span key={i}>{x.text} · <b>not counted</b></span>) : <span className="muted">Talk, clap or laugh: it shows here and is NOT counted.</span>}
+        {ticker.length ? ticker.map((x, i) => <span key={i}>{x} · <b>not counted</b></span>) : <span className="muted">Talk, clap or laugh: it shows here and is NOT counted.</span>}
       </section>
 
       <section className="card stagebar">
-        {!on ? <button className="big" onClick={start} disabled={ear === "loading"}>{ear === "loading" ? "🧠 Loading the AI ear…" : "▶️ Start listening (SPACE)"}</button>
+        <div className="meter"><div style={{ width: `${level * 100}%` }} /></div>
+        {!on ? <button className="big" onClick={start} disabled={ear === "loading"}>{ear === "loading" ? "🧠 Getting ready…" : "▶️ Start listening (SPACE)"}</button>
           : <button className="big rec" onClick={stop}>⏹ Stop (SPACE)</button>}
-        <button className="ghost" onClick={() => { setCounts([0, 0]); counted.current = []; setTicker([]); }}>Reset to 0 (R)</button>
+        <button className="ghost" onClick={reset}>Counts to 0 (R)</button>
+        <button className="ghost" onClick={fresh}>Forget all coughs</button>
+        {people.length < 3 ? <button className="ghost" onClick={() => setPeople(ps => [...ps, { name: `Judge ${ps.length + 1}`, prints: [] }])}>+ Add a 3rd person</button>
+          : <button className="ghost" onClick={() => setPeople(ps => ps.slice(0, 2))}>− Back to 2 people</button>}
         {error && <p className="err">{error}</p>}
-        {info && <p className="err">{info}</p>}
         {ear === "off" && <p className="err">AI ear could not load (no internet?). Using the simple rules only.</p>}
-        <details open={!on && !mics.length}>
-          <summary>⚙️ Set up the microphones</summary>
-          <p><label><input type="radio" checked={mode === "two"} onChange={() => setMode("two")} /> Two separate mics (wireless on the judges' table + wired near me)</label><br />
-            <label><input type="radio" checked={mode === "split"} onChange={() => setMode("split")} /> One wireless receiver with 2 transmitters (left / right split)</label><br />
-            <label><input type="radio" checked={mode === "one"} onChange={() => setMode("one")} /> Only one mic</label></p>
-          {!mics.length && <button onClick={findMics}>🎤 Find my microphones</button>}
-          {mics.length > 0 && Array.from({ length: mode === "two" ? 2 : 1 }, (_, i) => (
-            <p key={i}>{mode === "two" ? `Mic ${i + 1} (${names[i]}): ` : "Mic: "}
-              <select value={ids[i]} onChange={e => { const n = [...ids]; n[i] = e.target.value; setIds(n); }}>
-                <option value="">Laptop default</option>{mics.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select></p>))}
-          <p className="muted">Tip: switch OFF noise-cancel on the wireless mic. Test: cough into Mic 1, only {names[0]} should go up.</p>
-          <p className="muted">{ear === "on" ? "🧠 AI ear ready (runs in this browser, sound never leaves)" : ear === "loading" ? "🧠 Loading the AI ear…" : "AI ear off"}</p>
-          <p><a href="/">← Back to the app</a> · <a href="/card">🖨️ Print the judges' QR card</a></p>
-        </details>
+        <p className="muted">Keys: SPACE start/stop · 1, 2, 3 teach that person · R counts to 0. Mic: laptop default (switch off noise-cancel on a wireless mic). Sound is never saved: only 12 numbers per cough.</p>
+        <p><a href="/">← Back to the app</a> · <a href="/try">📱 Phone page</a> · <a href="/card">🖨️ Print the judges' QR card</a></p>
       </section>
     </main>
   );

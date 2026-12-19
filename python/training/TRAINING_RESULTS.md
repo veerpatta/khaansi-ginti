@@ -51,3 +51,22 @@ Note: the night-sounds row has only 8 clips of each sound, so it is a small test
 `feats.py` (turns a clip into YAMNet scores), `feats_aug.py` (noisy copies),
 `train3.py` (trains the 20 weights), `eval_val.py` (tests a brain on the practice or test set).
 They need the datasets downloaded (about 3 GB), so they are here to show how it was done.
+
+## 19 Dec 2026 · Whose cough? (one microphone, website `lib/whose.js`)
+
+Each cough becomes 12 numbers (MFCC 1-12 averaged over the loud part; number 0, plain loudness, is left out).
+A person teaches the app with 3 coughs; a new cough goes to the nearest person's average.
+If nearest / second nearest is above 0.85, the app says **Not sure** instead of guessing.
+
+Test data: ESC-50 "coughing" clips (CC BY-NC 3.0, https://github.com/karolpiczak/ESC-50), 17 clips with 4+ coughs,
+each clip treated as one person. 3 coughs taught, the rest tested, 2,000 random groups each.
+
+| People in the room | Right | Wrong | Not sure |
+|---|---|---|---|
+| 2 | 82.8% | 3.5% | 13.7% |
+| 3 | 74.1% | 4.9% | 21.0% |
+| 4 | 68.0% | 5.9% | 26.1% |
+
+Honest limits: each clip was recorded on a different mic in a different room, which makes people easier to tell apart
+than in one real bedroom. Two coughs at the same moment cannot be split with one mic. Not yet tested on real family
+members with the finale mic. Scripts: `training/whose/ev.mjs` (fingerprints) and `score.mjs` (test).

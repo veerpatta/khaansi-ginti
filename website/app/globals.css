@@ -44,3 +44,24 @@ footer{text-align:center;color:var(--muted);padding:20px 0;font-size:14px}footer
 .qrcard h2{margin:0;color:var(--navy);font-size:26px}.qrcard .lead{font-size:18px;margin:4px 0 8px}
 .qrcard img{width:60mm;height:60mm}.qrcard ol{text-align:left;font-size:15px;padding-left:20px}.qrcard .small{font-size:11px;color:var(--muted);margin:2px 0}
 @media print{body{background:#fff}.cards{margin:0}}
+/* 19 Dec 2026: one-mic judge pages (who coughed) */
+.top .voice{background:#fff;color:var(--navy)}
+.hello{background:#fff8ea;border:2px solid var(--saffron)}.hello ol{padding-left:22px;margin:6px 0 10px}.hello li{margin:6px 0;font-size:17px}
+.teach{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.who{border:3px solid;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:6px;align-items:center;text-align:center}
+.who input{font-size:18px!important;font-weight:800;text-align:center;border:0!important;width:100%!important;background:transparent}
+.dots{display:flex;gap:6px;justify-content:center}.dots i{width:14px;height:14px;border-radius:50%;background:#dde5ec;display:block}
+.teachbtn{color:#fff;width:100%;font-size:16px;padding:12px 8px;min-height:48px}.teachbtn.rec,.teachbtn:disabled.rec{background:#d62828!important}
+button:disabled{opacity:.55;cursor:default}.big.rec:disabled,.teachbtn.rec:disabled{opacity:1}
+.note{background:var(--sky);border-radius:10px;padding:8px 12px;font-weight:600}
+.split{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:8px 0}.split div{color:#fff;border-radius:14px;padding:10px 16px;min-width:110px;text-align:center}
+.split b{display:block;font-size:40px;line-height:1}.split .unsure{background:#6b7785}
+.answer{text-align:center}.center{text-align:center}
+.bars.small{height:130px}
+.steps{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 0;font-size:20px}.steps span{background:#eef2f6;border-radius:999px;padding:8px 16px;color:var(--muted)}
+.steps .now{background:var(--saffron);color:#1d2a36;font-weight:700}.steps .done{background:#d9f2e6;color:#14532d}
+.beds.b3{grid-template-columns:1fr 1fr 1fr}.beds.b4{grid-template-columns:1fr 1fr 1fr 1fr}
+.bed .dots{margin:8px 0}.bed button{font-size:17px;padding:12px 16px}
+.bed.teaching{background:#fff8ea}.unsurebed .bedname{color:#6b7785}.unsurebed .bigcount{color:#6b7785}
+@media(max-width:760px){.beds.b3,.beds.b4{grid-template-columns:1fr 1fr}}
+@media(max-width:380px){.teach{grid-template-columns:1fr}}

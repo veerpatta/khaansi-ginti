@@ -192,7 +192,7 @@ export async function countCoughs(samples, rate, startDb = START_DB) {
     events.push({ at: +t.toFixed(2), length: 0.3, score: +v.toFixed(2), isCough: true, reason: "Quiet cough (AI ear)" }); counted.push(t);
   });
   events.sort((a, b) => a.at - b.at);
-  return { coughs: events.filter(e => e.isCough).length, events, loud: Array.from(loud), line: room + startDb, room, ai: !!ear };
+  return { coughs: events.filter(e => e.isCough).length, events, loud: Array.from(loud), line: room + startDb, room, ai: !!ear, clean: x };
 }
 
 // Pack the sound as a small WAV (16 kHz, 16-bit) in base64, for the optional Gemini check.
