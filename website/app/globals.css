@@ -90,3 +90,5 @@ button:disabled{opacity:.55;cursor:default}.big.rec:disabled,.teachbtn.rec:disab
 .key{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 3px 0 6px}
 .mictest .stats em{display:block;font-style:normal;font-weight:800;margin-top:4px}
 .trend .bar.now i{background:#f59e0b}
+.weaknet { position: fixed; top: 0; left: 0; right: 0; z-index: 99; background: #b91c1c; color: #fff; padding: 14px 18px; font-size: 18px; font-weight: 700; text-align: center; }
+.weaknet button { margin-left: 10px; }

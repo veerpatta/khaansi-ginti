@@ -3,7 +3,19 @@
 // Sound is never stored here: only the app's own files.
 const CACHE = "kg-v1";
 const FIRST = ["/", "/stage", "/vpps-logo.png", "/ai/yamnet.tflite", "/ai/audio_wasm_internal.js", "/ai/audio_wasm_internal.wasm"];
-self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FIRST)).catch(() => {})); self.skipWaiting(); });
+// Each page also needs its own program files. Their names are written in the page, and some in those files,
+// so we read the names there and save them too. Then BOTH pages open with no internet after ONE visit.
+const names = text => [...new Set(text.match(/static\/[\w./~-]+\.(js|css)/g) || [])].map(n => "/_next/" + n);
+async function saveAll() {
+  const c = await caches.open(CACHE);
+  const save = async f => { const old = await c.match(f); if (old) return old.text(); const r = await fetch(f); if (r.ok) await c.put(f, r.clone()); return r.ok ? r.text() : ""; };
+  for (const page of ["/", "/stage"]) {
+    await c.add(page);                                     // internet lost here? The browser tries again at the next visit
+    for (const f of names(await (await c.match(page)).text())) for (const more of names(await save(f))) await save(more);
+  }
+  for (const f of FIRST) if (!(await c.match(f))) await c.add(f).catch(() => {});   // a lost AI ear file is saved at the next visit
+}
+self.addEventListener("install", e => { e.waitUntil(saveAll()); self.skipWaiting(); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", e => {
   const u = new URL(e.request.url);

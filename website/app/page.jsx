@@ -100,6 +100,7 @@ export default function Home() {
   const person = owner.name || "Dadaji";
   function saveOwner(o) { setOwner(o); fam.saveOwner(o); }
   useEffect(() => { setOwner(fam.readOwner()); setWho(fam.readNights()); setMicTest(fam.readMic()); setMed(fam.readMed()); setLog(readLog());
+    window.kgAlive = true; sessionStorage.kg_tries = 0;       // the page works: see GUARD in layout.jsx
     brain.loadAiEar().then(e => setEar(e ? "on" : "off")); window.__kg = brain;
     try { navigator.serviceWorker?.register("/sw.js"); } catch {}       // keeps the app + AI ear for offline use
     try { setGem(localStorage.getItem("kg_gem") === "on"); } catch {} }, []);

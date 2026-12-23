@@ -30,6 +30,7 @@ export default function Stage() {
 
   useEffect(() => {
     setOwner(readOwner());
+    window.kgAlive = true; sessionStorage.kg_tries = 0;       // the page works: see GUARD in layout.jsx
     brain.loadAiEar().then(e => setEar(e ? "on" : "off")); window.__kgStage = stageBrain;
     try { navigator.serviceWorker?.register("/sw.js"); } catch {}
     const t = setInterval(() => tick(x => x + 1), 500); return () => clearInterval(t);
