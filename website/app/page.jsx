@@ -87,7 +87,7 @@ export default function Home() {
   const mic = useRef(null), chunks = useRef([]), wake = useRef(null);
 
   const [ear, setEar] = useState("loading");
-  const [gem, setGem] = useState(false);   // online AI: OFF unless the person switches it on
+  const [gem, setGem] = useState(true);    // online AI: ON (the finale app runs from the website); untick to keep sound on the device
   const [owner, setOwner] = useState({ name: "", prints: [] });   // the ONE person: name + cough fingerprints (numbers only)
   const [teaching, setTeaching] = useState(false);
   const [left, setLeft] = useState(0);
@@ -103,7 +103,7 @@ export default function Home() {
     window.kgAlive = true; sessionStorage.kg_tries = 0;       // the page works: see GUARD in layout.jsx
     brain.loadAiEar().then(e => setEar(e ? "on" : "off")); window.__kg = brain;
     try { navigator.serviceWorker?.register("/sw.js"); } catch {}       // keeps the app + AI ear for offline use
-    try { setGem(localStorage.getItem("kg_gem") === "on"); } catch {} }, []);
+    try { setGem(localStorage.getItem("kg_gem2") !== "off"); } catch {} }, []);
   function retryEar() { setEar("loading"); brain.setRulesOnly(false); brain.loadAiEar().then(e => setEar(e ? "on" : "off")); }
   function rulesOnly() { brain.setRulesOnly(true); setEar("rules"); }
   const notReady = ear === "loading" || ear === "off";
@@ -149,7 +149,7 @@ export default function Home() {
       body: JSON.stringify({ wav: brain.toWavBase64(sound, m.rate) }), signal: AbortSignal.timeout(15000) })
       .then(x => x.json()).then(j => j.coughs).catch(() => null);
     r.final = g != null && Math.abs(g - r.coughs) >= 2 ? g : r.coughs;
-    r.checked = g != null;
+    r.checked = g != null; r.tried = gem;
     r.split = fam.splitOne(r, ownerRef.current);
     setMarked(false); setResult(r);
   }
@@ -263,7 +263,7 @@ export default function Home() {
           <div className="meter"><div style={{ width: `${level * 100}%` }} /></div>
           <ul className="rules"><li><b>Rule 1:</b> loud part shorter than 0.06 s = clap or knock</li>
             <li><b>Rule 2:</b> longer than 1.2 s = talking</li><li><b>Rule 3:</b> the AI ear (YAMNet) hears the sound and our own trained cough brain gives a cough score. 0.96 or more = cough. It also catches quiet coughs.</li></ul>
-          <label className="muted"><input type="checkbox" style={{ width: "auto", marginRight: 6 }} checked={gem} onChange={e => { setGem(e.target.checked); try { localStorage.setItem("kg_gem", e.target.checked ? "on" : "off"); } catch {} }} /> 🤖 Also send this test sound to Gemini AI online (off unless you tick it; never at night).</label>
+          <label className="muted"><input type="checkbox" style={{ width: "auto", marginRight: 6 }} checked={gem} onChange={e => { setGem(e.target.checked); try { localStorage.setItem("kg_gem2", e.target.checked ? "on" : "off"); } catch {} }} /> 🤖 Also send this test sound to Gemini AI online (Google). Untick to keep the sound on this device. Never at night.</label>
         </div>
         <div className="card">
           {!result ? <p className="muted">{ms === "counting" ? "Counting…" : "The result will show here."}</p> : <>
@@ -282,7 +282,7 @@ export default function Home() {
             <details><summary className="muted">See each sound</summary>
               <ol className="events">{result.events.map((e, i) =>
                 <li key={i}>{e.isCough ? "🟠" : "⚪"} at {e.at}s · {e.length}s long · cough score {e.score} → <b>{e.reason}</b></li>)}</ol></details>
-            <p className="muted">Counted in {ms} ms.{result.checked ? " The test sound was also checked by Gemini AI, then not saved." : " No sound was sent anywhere."}</p></>}
+            <p className="muted">Counted in {ms} ms.{result.checked ? " The test sound was also sent to Gemini AI (Google) for a second count, and is not saved by this app." : result.tried ? " Gemini AI did not answer (no internet?), so this is our own count, made on this device." : " No sound was sent anywhere."}</p></>}
         </div>
       </section>}
 
@@ -329,7 +329,7 @@ export default function Home() {
           <li>The sound is cut into 20 ms slices. Each slice gets a loudness number.</li>
           <li>The normal room level is measured. A sound 6 dB louder starts a burst. A new blast inside a burst = a new cough (khu-khu-khu = 3).</li>
           <li>Each burst goes through 3 rules: not too short (clap), not too long (talking), and the AI ear (Google's YAMNet, runs in this browser) hears it, then our own cough brain (trained on 7,000 real recordings from the internet) must give a cough score of 0.96 or more. The AI ear also listens everywhere, so a quiet cough it is sure about is counted too.</li>
-          <li>Live test only, and only if you tick the box (it is off at first): Gemini (Google's AI) also listens to the test sound, and the app combines both into one answer. If the two counts are far apart (2 or more), Gemini decides, because in our tests it heard better in a loud hall. At night no sound is ever sent.</li>
+          <li>Live test only, and only while the box is ticked (it is ticked at first; untick it to keep the sound on this device): the 10-second test sound is sent online and Gemini (Google's AI) also listens to the test sound, and the app combines both into one answer. If the two counts are far apart (2 or more), Gemini decides, because in our tests it heard better in a loud hall. At night no sound is ever sent.</li>
           <li>Every hour's count is saved. In the morning you get a chart to show the doctor. The "2 weeks" message needs 14 real nights in a row with cough (the practice night does not count).</li>
           <li><b>Whose cough?</b> One microphone cannot hear where a cough comes from, but it can hear how it sounds. One person teaches the app with 3 coughs, on the same mic. Every cough becomes 12 numbers (MFCC, the maths phones use for voices). Coughs less than 1.2 s apart are one burst and are judged together, like a sentence instead of one word. The app measures how far the burst is from the taught coughs: near = {person}, far = someone else, in between = Not sure. On 17 public cough recordings (bursts of 3): {person}'s own coughs 87% right, 3% wrong, 10% not sure; a stranger was counted as {person} 12% of the time (before: 99%). Public clips are easier than a real room, so use the mic test on the Test tab.</li></ol>
         <p><b>Why?</b> In Rajsamand's marble belt, many workers cough for years and say "bas khaansi hai". A chart of real numbers helps a family decide to go for a free check-up.</p>

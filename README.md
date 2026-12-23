@@ -73,12 +73,12 @@ def count_coughs(samples, rate, start_db=START_DB):
 1. **Our own rules** (written in [`khaansi_brain.py`](python/khaansi_brain.py)) find loud bursts and throw away claps (too short) and talking (too long).
 2. A **small AI ear – Google's YAMNet** (open model, 4 MB) runs **on the laptop / phone itself** and gives each burst a “cough score”. No sound leaves the device at night.
 3. **Whose cough?** Each cough becomes 12 numbers (a sound fingerprint, our own code, no AI). The family teaches one person with 3 coughs. Close to that person (distance up to 1.2) = this person; far (1.5 or more) = someone else; in between = **Not sure**, so the app does not guess. The taught cough stays only on that device.
-4. **Optional:** for the 10-second live test only, and only when the switch is on, Google Gemini also listens and the app shows one final number. The Hindi report is also written by Gemini, and [`answer_is_safe()`](python/khaansi_brain.py#L489) blocks any answer that names a disease.
+4. **Online second opinion:** for the 10-second live test only, the test sound is sent to Google Gemini (the box is ticked at first; untick it to keep sound on the device). The app shows one final number. With no internet, or if Gemini does not answer, the app shows its own count. The Hindi report is also written by Gemini, and [`answer_is_safe()`](python/khaansi_brain.py#L489) blocks any answer that names a disease.
 
 ## Safe and responsible
 
 - It **only counts** coughs. It never says TB, asthma or any disease – the code blocks those words.
-- At night the sound is never saved and never sent anywhere.
+- At night the sound is never saved and never sent anywhere. Only the short live test sound goes to Gemini, and only while its box is ticked.
 - It follows the Government of India advice: cough for 2 weeks or more → free check-up at the government health centre.
 
 ## Run the Python version yourself
