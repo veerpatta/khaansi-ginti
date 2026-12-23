@@ -6,7 +6,7 @@ function Card() {
       <h2>🫁 Khaansi Ginti</h2>
       <p className="lead">Open the app on <b>your own phone</b></p>
       <img src="/try-qr.svg" alt="QR code to khaansi-ginti.vercel.app" />
-      <ol><li>Scan with your phone camera</li><li>Tap <b>Teach</b> under a name, allow the mic, cough 3 times</li><li>Tap <b>Start listening</b>: cough, clap or talk. It guesses whose cough it was, or says Not sure</li></ol>
+      <ol><li>Scan with your phone camera</li><li>Type your name, tap <b>Teach</b>, allow the mic, cough 3 times</li><li>Tap <b>Start listening</b>: cough, clap or talk. It says: you, someone else, or Not sure</li></ol>
       <p className="small">khaansi-ginti.vercel.app · Counts on your phone. Online AI stays off unless you tick it.</p>
     </div>
   );

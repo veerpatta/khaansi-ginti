@@ -1,3 +1,4 @@
+import os
 """Quick checks for the brain. Run:  python test_brain.py
 Uses 2 real recordings (from IISc Bangalore's open Coswara data, CC BY 4.0)
 and some fake sounds made with maths."""
@@ -65,4 +66,19 @@ check("guard allows a normal answer", brain.answer_is_safe("दादाजी �
 
 report = brain.morning_report(log, "2026-11-27", "Dadaji")
 check("report never names a disease", brain.answer_is_safe(report))
+
+# Whose cough? (one person, 23 Dec). Teach with the sample cough, then judge it again.
+import khaansi_whose as whose
+cough_wav, cough_rate = brain.read_wav(open("sample_cough.wav", "rb").read())
+r = brain.count_coughs(cough_wav, cough_rate)
+prints = whose.prints_of(r)
+check("each cough gives 12 numbers", len(prints) >= 2 and all(len(p) == 12 for p in prints))
+check("the taught person's own coughs are 'this person'", whose.split_one(r, {"name": "A", "prints": prints})["me"] >= 2)
+far = [[v + 4 * s for v, s in zip(p, whose.SPREAD)] for p in prints]
+check("a very different cough is 'someone else'", whose.decide(prints, far)[0] == "other")
+check("nobody taught = no split", whose.split_one(r, {"name": "A", "prints": []}) is None)
+whose.OWNER_FILE = os.path.join("data", "test_owner.json")
+whose.save_owner({"name": "", "prints": prints})
+check("an empty name keeps the taught cough", whose.read_owner()["prints"] == prints[-whose.MAX_PRINTS:])
+os.remove(whose.OWNER_FILE)
 print("All checks passed.")

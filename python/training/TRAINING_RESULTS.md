@@ -92,3 +92,19 @@ cough in a burst clearly sounds like a different person, the burst is "not sure"
 
 Careful: each public clip has its own microphone and room, which makes this easier than a real bedroom.
 Do not show these on a slide as proof. The real test is people coughing into the finale mic.
+
+## 23 Dec 2026: count for ONE person (this person / someone else / Not sure)
+
+One person teaches 3 coughs. A burst (coughs < 1.2 s apart) is averaged; distance to the taught
+average <= 1.2 = this person, >= 1.5 = someone else, in between = Not sure. 17 ESC-50 recordings,
+4000 random tries. Script: `python/training/whose/one_person.mjs`.
+
+| Coughs judged | Own coughs: this person / someone else / not sure | Stranger: this person / someone else / not sure |
+|---|---|---|
+| Before (nearest person, limit 3.0, 1 person taught) | 100 / 0 / 0 | **99** / 0 / 0 |
+| After PR 7 (limit 1.4) | 94 / 0 / 6 | 30 / - / - |
+| Now, one cough alone | 74 / 12 / 14 | **8** / 72 / 20 |
+| Now, burst of 3 | **87** / 3 / 10 | **12** / 56 / 32 |
+
+If two people cough in the same burst it gets one answer, so people should take turns. Public clips each
+have their own mic; the finale mic test (10 own coughs, 20 others) is the real check.

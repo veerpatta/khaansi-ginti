@@ -79,3 +79,16 @@ button:disabled{opacity:.55;cursor:default}.big.rec:disabled,.teachbtn.rec:disab
 @media(max-width:760px){.bedname{font-size:clamp(18px,6vw,30px)}.stagebar .big{min-width:0;width:100%}}
 @media(max-width:480px){.bed{padding:10px}.bigcount{font-size:72px}.unit{font-size:16px}.unsurebed .bedname{font-size:20px}}
 @media(max-width:480px){.beds.b2,.beds.b3,.beds.b4{grid-template-columns:1fr}.bedname{font-size:22px}}
+/* 23 Dec: one person + bars + mic test + trend */
+.who.one{max-width:420px;margin:0 auto;border-color:#0b6e6e}.who.one input{color:#0b6e6e}.who.one .teachbtn{background:#0b6e6e}
+.dots i.on{background:#0b6e6e}
+.split .me{background:#0b6e6e}.split .other{background:#c2410c}
+.why summary{cursor:pointer;color:var(--muted);margin-top:8px}
+.bars12{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;height:90px;align-items:end;margin:8px 0}
+.bars12 div{display:flex;gap:1px;align-items:end;height:100%}.bars12 i{flex:1;border-radius:3px 3px 0 0}
+.bars12 .t,.key.t{background:#0b6e6e}.bars12 .c,.key.c{background:#f59e0b}
+.key{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 3px 0 6px}
+.mictest .stats em{display:block;font-style:normal;font-weight:800;margin-top:4px}
+.trend .bar.now i{background:#f59e0b}
+.weaknet { position: fixed; top: 0; left: 0; right: 0; z-index: 99; background: #b91c1c; color: #fff; padding: 14px 18px; font-size: 18px; font-weight: 700; text-align: center; }
+.weaknet button { margin-left: 10px; }

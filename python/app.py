@@ -11,6 +11,7 @@ import pandas as pd
 import streamlit as st
 
 import khaansi_brain as brain
+import khaansi_whose as whose
 
 st.set_page_config(page_title="Khaansi Ginti", page_icon="🫁", layout="wide")
 
@@ -30,6 +31,11 @@ settings["person"] = saved.get("person", settings["person"])
 if saved.get("version") == 3:           # old versions used a louder line, so we ignore them
     settings["start_db"] = saved.get("start_db", brain.START_DB)
 log = brain.read_json(brain.LOG_FILE, {})
+owner = whose.read_owner()                      # the ONE person we count for (12 numbers per cough, no sound)
+if owner["name"]:
+    settings["person"] = owner["name"]          # one name box only: the one on the Test screen
+WHO_FILE = os.path.join(brain.DATA_FOLDER, "who_log.json")
+who_log = brain.read_json(WHO_FILE, {})
 
 # ---------- header ----------
 st.markdown(
@@ -69,6 +75,30 @@ def sound_picture(result):
 # Screen 1: the judge test
 # =================================================================
 with tab_test:
+    st.subheader("Whose coughs do we count?")
+    t1, t2 = st.columns([1, 1])
+    new_name = t1.text_input("Name", owner["name"], max_chars=20)
+    if new_name != owner["name"]:
+        owner["name"] = new_name
+        whose.save_owner(owner)
+        settings["person"] = new_name or settings["person"]
+    t1.caption(f"Taught: {'●' * min(3, len(owner['prints']))}{'○' * max(0, 3 - len(owner['prints']))} · "
+               "saved only on this laptop (data/owner.json). Teach with the mic you will use.")
+    if t2.button(f"🎤 Teach {owner['name'] or 'this person'}'s cough (cough 3 times in 6 s)", use_container_width=True):
+        try:
+            with st.spinner("Cough 3 times now…"):
+                teach = brain.count_coughs(brain.listen(6), brain.LISTEN_RATE, settings["start_db"])
+            prints = whose.prints_of(teach)
+            if len(prints) < 2:
+                t2.warning(f"Heard {len(prints)} cough. Please cough 3 times, a little louder, and teach again.")
+            else:
+                owner["prints"] = prints[-whose.MAX_PRINTS:]          # teaching again starts fresh
+                whose.save_owner(owner)
+                t2.success(f"Learnt {owner['name']}'s cough ({len(prints)} heard).")
+        except Exception as e:
+            t2.error(f"Could not use the microphone: {e}")
+    st.caption("Every cough gets one of three answers: this person, someone else, or Not sure. "
+               "Coughs less than 1.2 s apart are judged together. It never guesses.")
     left, right = st.columns([1, 1.3])
     with left:
         st.subheader("Cough 3 times, clap once")
@@ -107,6 +137,12 @@ with tab_test:
             final = result["final"]
             st.markdown(f"<div style='font-size:64px;font-weight:800;color:#0b3d6b'>"
                         f"{final} {'cough' if final == 1 else 'coughs'}</div>", unsafe_allow_html=True)
+            split = whose.split_one(result, owner)
+            if split and final > 0:
+                a, b, c = st.columns(3)
+                a.metric(owner["name"] or "This person", split["me"])
+                b.metric("Someone else", split["other"])
+                c.metric("Not sure", split["unsure"])
             if max(result["loudness"] or [-99]) < -70:
                 st.warning("The microphone is almost silent. Check the mic is on and not muted.")
             sound_picture(result)
@@ -142,6 +178,13 @@ with tab_night:
                 result = brain.count_coughs(samples, brain.LISTEN_RATE, settings["start_db"])
                 del samples                                        # sound thrown away
                 now = datetime.datetime.now()
+                split = whose.split_one(result, owner)
+                if split:                                          # per night: this person / someone else / not sure
+                    n = who_log.setdefault(brain.night_of(now), {"me": 0, "other": 0, "unsure": 0})
+                    for k in n:
+                        n[k] += split[k]
+                    brain.write_json(WHO_FILE, who_log)
+                result.pop("clean", None)
                 log = brain.add_coughs(log, now, result["coughs"])
                 brain.write_json(brain.LOG_FILE, log)              # save after every 10 s
                 total_tonight += result["coughs"]
@@ -165,6 +208,11 @@ with tab_report:
         a.metric("Coughs this night", s["total"])
         b.metric("Most coughs around", s["busiest_hour"])
         c.metric("Nights in a row with cough", brain.nights_with_cough(log))
+        if night in who_log:
+            w1, w2, w3 = st.columns(3)
+            w1.metric(owner["name"] or "This person", who_log[night]["me"])
+            w2.metric("Someone else", who_log[night]["other"])
+            w3.metric("Not sure", who_log[night]["unsure"])
         table = pd.DataFrame(brain.night_table(log, night), columns=["Hour", "Coughs"])
         st.altair_chart(alt.Chart(table).mark_bar(color="#f5a623").encode(
             x=alt.X("Hour:N", sort=None), y="Coughs:Q").properties(height=300),
@@ -209,13 +257,13 @@ with tab_card:
 
     st.divider()
     st.subheader("⚙️ Settings")
-    person = st.text_input("Who are we listening for?", settings["person"])
+    st.caption(f"Listening for: {settings['person']} (change the name on the Test screen).")
     extra = st.slider("How much louder than the room must a sound start to be? (dB)",
                       4, 20, int(settings["start_db"]),
                       help="Normal: 6. Quiet cough missed? Make it smaller. "
                            "The AI ear still checks every sound.")
     if st.button("Save settings"):
-        brain.write_json(brain.SETTINGS_FILE, {"person": person, "start_db": extra, "version": 3})
+        brain.write_json(brain.SETTINGS_FILE, {"person": settings["person"], "start_db": extra, "version": 3})
         st.rerun()
     if st.button("Load a PRACTICE night (made-up numbers)"):
         log.update(brain.practice_night())
