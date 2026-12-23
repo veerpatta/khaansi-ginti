@@ -70,3 +70,25 @@ each clip treated as one person. 3 coughs taught, the rest tested, 2,000 random 
 Honest limits: each clip was recorded on a different mic in a different room, which makes people easier to tell apart
 than in one real bedroom. Two coughs at the same moment cannot be split with one mic. Not yet tested on real family
 members with the finale mic. Scripts: `training/whose/ev.mjs` (fingerprints) and `score.mjs` (test).
+
+## 23 Dec 2026: stricter "whose cough" (after an outside review)
+
+The review found that a person the app was never taught almost always got a name. We checked it on the
+same 17 ESC-50 cough recordings (each recording = one person, 3 coughs taught, 3000 random groups).
+Script: `python/training/whose/burst.mjs`.
+
+Changes: coughs less than 1.2 s apart are one burst and get one decision from their average
+fingerprint; limits are stricter (nearest/second > 0.8 = not sure, distance > 1.4 = not sure); if one
+cough in a burst clearly sounds like a different person, the burst is "not sure".
+
+| | Right | Wrong | Not sure | Stranger given a name | Mixed burst given one name |
+|---|---|---|---|---|---|
+| 1 person taught, old | 100% | 0% | 0% | 99% | - |
+| 1 person taught, new | 94% | 0% | 6% | 30% | - |
+| 2 people, old (single coughs) | 83% | 4% | 14% | 56-59% | 70% |
+| 2 people, new | 85% | 1% | 14% | 29% | 15% |
+| 3 people, old | 74% | 5% | 21% | 45-47% | 65% |
+| 3 people, new | 80% | 2% | 19% | 27% | 15% |
+
+Careful: each public clip has its own microphone and room, which makes this easier than a real bedroom.
+Do not show these on a slide as proof. The real test is people coughing into the finale mic.

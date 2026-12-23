@@ -7,8 +7,10 @@
 import { RATE } from "./brain.js";
 
 export const N_NUMBERS = 12;           // fingerprint size
-export const NOT_SURE_RATIO = 0.85;     // nearest / second nearest above this = too close to call
-export const TOO_FAR = 3.0;            // further than this from everyone = "someone new?"
+export const NOT_SURE_RATIO = 0.8;      // nearest / second nearest above this = too close to call
+export const TOO_FAR = 1.4;            // further than this from everyone = "someone new?" (was 3.0: it named strangers)
+export const BURST_GAP = 1.2;          // coughs less than 1.2 s apart = one burst (khu-khu-khu), judged together
+export const BURST_MAX = 4;
 const N = 512, HOP = 256, BANDS = 26, LO = 100, HI = 7000;
 // how much each number usually moves between coughs of the SAME person (measured 19 Dec on 17 public
 // cough recordings with 4+ coughs each, ESC-50). Test: 2 people right 83%, wrong 3%, not sure 14%;
@@ -71,7 +73,13 @@ export function fingerprint(x, at, length) {
 export function distance(p, q) { let s = 0; for (let i = 0; i < N_NUMBERS; i++) { const d = (p[i] - q[i]) / SPREAD[i]; s += d * d; } return Math.sqrt(s / N_NUMBERS); }
 function average(list) { const m = new Array(N_NUMBERS).fill(0); for (const p of list) for (let i = 0; i < N_NUMBERS; i++) m[i] += p[i] / list.length; return m; }
 
-// people: [{name, prints:[[12 numbers], ...]}]. Returns {who: name or null, why, near: [{name, d}]}
+// 23 Dec: stricter. A review found that with the old limits a person the app was never taught got a
+// name almost every time. New test on the same 17 recordings (3000 random groups, bursts of 3 coughs):
+//   2 people taught: right 85%, wrong 1%, not sure 14%; stranger named 29% (was 59%)
+//   3 people taught: right 80%, wrong 2%, not sure 19%; stranger named 27% (was 47%)
+//   1 person taught: stranger named 30% (was 99%). One cough alone leans to "not sure".
+//   A burst with two people's coughs mixed in gets one name 15% of the time (was 70%).
+// people: [{name:[[12 numbers], ...]}]. Returns {who: name or null, why, near: [{name, d}]}
 export function whose(print, people) {
   const ready = people.filter(p => p.prints?.length);
   if (!print || !ready.length) return { who: null, why: "nobody taught yet", near: [] };
@@ -79,4 +87,33 @@ export function whose(print, people) {
   if (near[0].d > TOO_FAR) return { who: null, why: "sounds like nobody taught yet", near };
   if (near.length > 1 && near[0].d / near[1].d > NOT_SURE_RATIO) return { who: null, why: `too close: ${near[0].name} or ${near[1].name}`, near };
   return { who: near[0].name, why: "nearest", near };
+}
+
+// A burst: a few coughs close together. Their average fingerprint is much steadier than one cough
+// (like hearing a sentence, not one word). If any single cough in it clearly sounds like a
+// DIFFERENT person, two people may have coughed together, so we say "not sure".
+export function whoseBurst(prints, people) {
+  const ok = prints.filter(Boolean);
+  if (!ok.length) return whose(null, people);
+  const w = whose(average(ok), people);
+  if (!w.who || ok.length < 2) return w;
+  for (const p of ok) {
+    const one = loose(p, people);
+    if (one && one !== w.who) return { who: null, why: `mixed: ${w.who} and ${one}?`, near: w.near };
+  }
+  return w;
+}
+function loose(print, people) {      // the old, easy-going rule, used only to spot a mixed burst
+  const ready = people.filter(p => p.prints?.length); if (ready.length < 2) return null;
+  const near = ready.map(p => ({ name: p.name, d: distance(print, average(p.prints)) })).sort((a, b) => a.d - b.d);
+  return near[0].d / near[1].d > 0.85 ? null : near[0].name;
+}
+// events: [{at, length, ...}] sorted by time. Returns groups of indexes, one group per burst.
+export function bursts(events) {
+  const out = [];
+  events.forEach((e, i) => {
+    const g = out[out.length - 1], last = g && events[g[g.length - 1]];
+    if (g && g.length < BURST_MAX && e.at - (last.at + last.length) <= BURST_GAP) g.push(i); else out.push([i]);
+  });
+  return out;
 }

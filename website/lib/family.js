@@ -1,6 +1,6 @@
 // family.js - the family members the app knows (19-23 Dec 2026). Kept only in this browser.
 // For each person we keep a few cough fingerprints (12 numbers each). Never any sound.
-import { fingerprint, whose } from "./whose.js";
+import { fingerprint, whoseBurst, bursts } from "./whose.js";
 
 const KEY = "kg_family", WHO = "kg_wholog", SCORE = "kg_check";
 export const COLORS = ["#0b6e6e", "#c2410c", "#6d28d9"];
@@ -13,12 +13,15 @@ export function saveFamily(f) { put(KEY, f); }
 export function printsOf(r) { return r.events.filter(e => e.isCough).map(e => fingerprint(r.clean, e.at, e.length)).filter(Boolean); }
 
 // r = result of brain.countCoughs. Returns per person counts + not sure.
+// Coughs close together (a burst) are judged together and get one name, or all go to "not sure".
 export function splitByPerson(r, family) {
   const per = family.map(() => 0); let unsure = 0;
   if (!family.some(p => p.prints.length)) return null;
-  for (const e of r.events.filter(e => e.isCough)) {
-    const w = whose(fingerprint(r.clean, e.at, e.length), family), k = family.findIndex(p => p.name === w.who);
-    if (k >= 0) per[k]++; else unsure++;
+  const coughs = r.events.filter(e => e.isCough).sort((a, b) => a.at - b.at);
+  for (const g of bursts(coughs)) {
+    const w = whoseBurst(g.map(i => fingerprint(r.clean, coughs[i].at, coughs[i].length)), family);
+    const k = family.findIndex(p => p.name === w.who);
+    if (k >= 0) per[k] += g.length; else unsure += g.length;
   }
   return { per, unsure };
 }

@@ -164,7 +164,7 @@ with tab_report:
         a, b, c = st.columns(3)
         a.metric("Coughs this night", s["total"])
         b.metric("Most coughs around", s["busiest_hour"])
-        c.metric("Nights with cough", brain.nights_with_cough(log))
+        c.metric("Nights in a row with cough", brain.nights_with_cough(log))
         table = pd.DataFrame(brain.night_table(log, night), columns=["Hour", "Coughs"])
         st.altair_chart(alt.Chart(table).mark_bar(color="#f5a623").encode(
             x=alt.X("Hour:N", sort=None), y="Coughs:Q").properties(height=300),

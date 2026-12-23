@@ -5,10 +5,9 @@ function Card() {
     <div className="qrcard">
       <h2>🫁 Khaansi Ginti</h2>
       <p className="lead">Open the app on <b>your own phone</b></p>
-      <img src="/try-qr.svg" alt="QR code to khaansi-ginti.vercel.app/try" />
-      <ol><li>Scan with your phone camera</li><li>Tap <b>Teach</b> under a name, allow the mic, cough 3 times</li><li>Tap <b>Start listening</b>: cough, clap or talk. It says whose cough it was</li></ol>
-      <p className="small">khaansi-ginti.vercel.app · Sound never leaves your phone</p>
-      <p className="small">Crystal Pamecha · Shri Veer Patta Sr Sec School, Amet</p>
+      <img src="/try-qr.svg" alt="QR code to khaansi-ginti.vercel.app" />
+      <ol><li>Scan with your phone camera</li><li>Tap <b>Teach</b> under a name, allow the mic, cough 3 times</li><li>Tap <b>Start listening</b>: cough, clap or talk. It guesses whose cough it was, or says Not sure</li></ol>
+      <p className="small">khaansi-ginti.vercel.app · Counts on your phone. Online AI stays off unless you tick it.</p>
     </div>
   );
 }

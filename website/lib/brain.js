@@ -9,8 +9,12 @@ export const SHORTEST_COUGH = 0.06;   // rule 1: loud part shorter = clap or kno
 export const LONGEST_COUGH = 1.2;     // rule 2: longer = talking or music
 export const AI_SAYS_COUGH = 0.96;    // rule 3 (v4): our trained cough brain's score around the burst
 export const AI_SAYS_COUGH_ALONE = 0.96;
-const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite";
-const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-audio@1.2.3/wasm";
+// 23 Dec: the AI ear's files are served by this website itself (/ai), so the browser can keep them
+// for offline use. The Google/jsDelivr copies are only a second try.
+const EAR_FILES = [
+  { wasm: "/ai", model: "/ai/yamnet.tflite" },
+  { wasm: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-audio@1.2.3/wasm", model: "https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite" },
+];
 
 export function to16k(x, rate) {
   if (rate === RATE) return Float64Array.from(x);
@@ -117,19 +121,24 @@ export function findBursts(L, room, startDb = START_DB) {
 }
 
 // 4. The AI ear (YAMNet via MediaPipe). Loaded once; if it fails, rules judge alone.
-let earPromise = null;
+let earPromise = null, rulesOnly = false;
 export function loadAiEar() {
+  if (rulesOnly) return Promise.resolve(null);
   if (!earPromise) earPromise = (async () => {
-    try {
-      const { AudioClassifier, FilesetResolver } = await import("@mediapipe/tasks-audio");
-      const files = await FilesetResolver.forAudioTasks(WASM_URL);
-      return await AudioClassifier.createFromOptions(files, {
-        baseOptions: { modelAssetPath: MODEL_URL }, scoreThreshold: 0, maxResults: -1,
-      });
-    } catch (e) { console.warn("AI ear not loaded", e); return null; }
-  })();
+    const { AudioClassifier, FilesetResolver } = await import("@mediapipe/tasks-audio");
+    for (const f of EAR_FILES) {
+      try {
+        const files = await FilesetResolver.forAudioTasks(f.wasm);
+        return await AudioClassifier.createFromOptions(files, { baseOptions: { modelAssetPath: f.model }, scoreThreshold: 0, maxResults: -1 });
+      } catch (e) { console.warn("AI ear not loaded from", f.wasm, e); }
+    }
+    earPromise = null;                       // so "Try again" really tries again
+    return null;
+  })().catch(() => (earPromise = null));
   return earPromise;
 }
+// The person chose to go on without the AI ear (talking may then be counted as a cough).
+export function setRulesOnly(on = true) { rulesOnly = on; }
 function aiScore(ear, x, a, b) {
   const clip = new Float32Array(15600);
   for (let i = a, j = 0; i < b && j < 15600; i++, j++) clip[j] = i >= 0 && i < x.length ? x[i] : 0;
@@ -229,7 +238,21 @@ export function nightSummary(log, night) {
   const busiest = total ? rows.reduce((a, r) => (r[1] > a[1] ? r : a)) : ["-", 0];
   return { total, busiestHour: busiest[0], busiestCount: busiest[1] };
 }
-export function nightsWithCough(log) { return Object.values(log).filter(h => Object.values(h).reduce((a, b) => a + b, 0) > 0).length; }
+// 23 Dec: only real nights IN A ROW count (the practice night and gaps do not). A review found that
+// 14 scattered nights, months apart, said "cough for over two weeks". Now it counts back from the
+// latest saved night and stops at the first night with no cough or a night that was not watched.
+const REAL = /^\d{4}-\d{2}-\d{2}$/, coughed = h => Object.values(h || {}).reduce((a, b) => a + b, 0) > 0;
+export function nightsInRow(log) {
+  const real = Object.keys(log).filter(k => REAL.test(k)).sort();
+  if (!real.length) return 0;
+  let n = 0, d = new Date(real[real.length - 1] + "T12:00:00");
+  for (;;) {
+    const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    if (!coughed(log[k])) return n;
+    n++; d.setDate(d.getDate() - 1);
+  }
+}
+export const nightsWithCough = nightsInRow;     // old name, same meaning now
 export function practiceNight() {
   return { "PRACTICE (made-up)": { 20: 2, 21: 1, 22: 0, 23: 3, 0: 6, 1: 9, 2: 14, 3: 11, 4: 7, 5: 12, 6: 8, 7: 3 } };
 }
@@ -238,7 +261,7 @@ export function morningReport(log, night, person) {
   return [
     `Khaansi Ginti - Morning report for ${person}`, `Night of ${night}`, "",
     `Coughs counted: ${s.total}`, `Most coughs: around ${s.busiestHour} (${s.busiestCount} coughs)`,
-    `Nights with cough so far: ${days}`, "",
+    `Nights in a row with cough: ${days}${night.startsWith("PRACTICE") ? " (practice night not counted)" : ""}`, "",
     `${person} ne raat mein ${s.total} baar khaansa.`, `Sabse zyada khaansi ${s.busiestHour} ke aas-paas hui.`, "",
     days >= 14 ? "Khaansi 2 hafte se zyada ho gayi hai. Sarkari aspatal mein jaanch muft hai." : "Agar khaansi 2 hafte se zyada rahe, to doctor ko yeh chart dikhayein.",
     days >= 14 ? "Cough for 2 weeks or more: please get a free check-up at the government hospital." : "If the cough lasts 2 weeks or more, show this chart to a doctor.",

@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import * as brain from "../../lib/brain";
 import { openOne } from "../../lib/mic";
 import * as stageBrain from "../../lib/stage";
-import { whose } from "../../lib/whose";
+import { whoseBurst, BURST_GAP, BURST_MAX } from "../../lib/whose";
+import { EarStatus } from "../ear";
 const { listenWindow, WINDOW_SECONDS, STEP_SECONDS } = stageBrain;
 
 const TEACH_SECONDS = 6;
@@ -27,11 +28,12 @@ export default function Stage() {
   const [error, setError] = useState("");
   const [, tick] = useState(0);
   const live = useRef(null), buf = useRef({ chunks: [], got: 0, used: 0 }), counted = useRef([]), busy = useRef(false);
-  const peopleRef = useRef(people), lessons = useRef([]);   // lessons: [{who, from, to}] in seconds since listening began
+  const peopleRef = useRef(people), lessons = useRef([]), burst = useRef(null);   // lessons: [{who, from, to}] in seconds since listening began
   peopleRef.current = people;
 
   useEffect(() => {
     brain.loadAiEar().then(e => setEar(e ? "on" : "off")); window.__kgStage = stageBrain;
+    try { navigator.serviceWorker?.register("/sw.js"); } catch {}
     try { const s = JSON.parse(localStorage.getItem("kg_stage1") || "{}"); if (s.names?.length) setPeople(s.names.map(name => ({ name, prints: [] }))); } catch {}
     const t = setInterval(() => tick(x => x + 1), 500); return () => clearInterval(t);
   }, []);
@@ -66,9 +68,14 @@ export default function Stage() {
           if (c.print) setPeople(ps => ps.map((p, k) => k === t.who ? { ...p, prints: [...p.prints, c.print].slice(-6) } : p));
           setFlash(f => ({ ...f, [t.who]: Date.now() })); continue;
         }
-        const w = whose(c.print, peopleRef.current), k = peopleRef.current.findIndex(p => p.name === w.who);
-        if (k >= 0) { setCounts(x => { const y = [...x]; y[k]++; return y; }); setFlash(f => ({ ...f, [k]: Date.now() })); }
-        else { setUnsure(u => u + 1); setFlash(f => ({ ...f, u: Date.now() })); }
+        // A burst (coughs less than 1.2 s apart) is judged together: take its coughs back, decide again.
+        let g = burst.current;
+        if (!g || g.prints.length >= BURST_MAX || c.t - g.end > BURST_GAP) g = burst.current = { prints: [], end: 0, k: null };
+        if (g.k !== null) give(g.k, -g.prints.length);
+        g.prints.push(c.print); g.end = c.end;
+        const w = whoseBurst(g.prints, peopleRef.current), k = peopleRef.current.findIndex(p => p.name === w.who);
+        g.k = k >= 0 ? k : "u"; give(g.k, g.prints.length);
+        setFlash(f => ({ ...f, [g.k]: Date.now() }));
       }
       if (r.others.length) setTicker(tk => [...r.others.map(o => NICE(o.reason)), ...tk].slice(0, 4));
     } finally { busy.current = false; }
@@ -82,22 +89,27 @@ export default function Stage() {
     lessons.current.push({ who: i, from: now - 0.3, to: now + TEACH_SECONDS });
     setTeaching({ who: i, until: Date.now() + TEACH_SECONDS * 1000 });
   }
-  function reset() { setCounts([0, 0, 0]); setUnsure(0); setTicker([]); }
+  function give(k, n) { if (k === "u") setUnsure(u => u + n); else setCounts(x => { const y = [...x]; y[k] += n; return y; }); }
+  function reset() { setCounts([0, 0, 0]); setUnsure(0); setTicker([]); burst.current = null; }
   function fresh() { reset(); setPeople(ps => ps.map(p => ({ ...p, prints: [] }))); }
   useEffect(() => {
     const k = e => { if (e.target.tagName === "INPUT") return;
-      if (e.code === "Space") { e.preventDefault(); on ? stop() : start(); }
       if (e.key === "r") reset();
+      if (notReady && !on) return;                     // AI ear not ready: keys wait too
+      if (e.code === "Space") { e.preventDefault(); on ? stop() : start(); }
       const d = +e.key; if (d >= 1 && d <= people.length) teach(d - 1); };
     window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
   });
 
+  function retryEar() { setEar("loading"); brain.setRulesOnly(false); brain.loadAiEar().then(e => setEar(e ? "on" : "off")); }
+  function rulesOnly() { brain.setRulesOnly(true); setEar("rules"); }
+  const notReady = ear === "loading" || ear === "off";
   const now = Date.now(), left = teaching ? Math.max(0, Math.ceil((teaching.until - now) / 1000)) : 0;
   const ready = people.filter(p => p.prints.length).length;
   return (
     <main className="stage">
       <header className="top">
-        <div><h1>🫁 Khaansi Ginti · Stage</h1><p>One microphone. It knows whose cough it is from how the cough sounds.</p></div>
+        <div><h1>🫁 Khaansi Ginti · Stage</h1><p>One microphone. It guesses whose cough it is from how it sounds, or says Not sure.</p></div>
         <img src="/vpps-logo.png" alt="Veer Patta school logo" className="logo" />
       </header>
 
@@ -115,13 +127,13 @@ export default function Stage() {
               <div className="bigcount" style={{ color: COLORS[i] }}>{t ? "🎤" : counts[i]}</div>
               <div className="unit">{t ? `Cough now… ${left}` : counts[i] === 1 ? "cough" : "coughs"}</div>
               <div className="dots">{Array.from({ length: 3 }, (_, k) => <i key={k} style={{ background: k < p.prints.length ? COLORS[i] : undefined }} />)}</div>
-              <button onClick={() => teach(i)} disabled={ear === "loading" || !!teaching} style={{ background: COLORS[i], color: "#fff" }}>{p.prints.length ? `🔁 Teach again (${i + 1})` : `🎤 Teach ${p.name} (${i + 1})`}</button>
+              <button onClick={() => teach(i)} disabled={notReady || !!teaching} style={{ background: COLORS[i], color: "#fff" }}>{p.prints.length ? `🔁 Teach again (${i + 1})` : `🎤 Teach ${p.name} (${i + 1})`}</button>
             </div>);
         })}
         <div className={`bed unsurebed ${now - (flash.u || 0) < 1200 ? "hit" : ""}`}>
           <div className="bedname">Not sure</div>
           <div className="bigcount">{unsure}</div>
-          <div className="unit">Too alike, so it does not guess</div>
+          <div className="unit">Too alike, or someone not taught: it does not guess</div>
         </div>
       </section>
 
@@ -131,14 +143,14 @@ export default function Stage() {
 
       <section className="card stagebar">
         <div className="meter"><div style={{ width: `${level * 100}%` }} /></div>
-        {!on ? <button className="big" onClick={start} disabled={ear === "loading"}>{ear === "loading" ? "🧠 Getting ready…" : "▶️ Start listening (SPACE)"}</button>
+        <EarStatus ear={ear} retry={retryEar} rulesOnly={rulesOnly} />
+        {!on ? <button className="big" onClick={start} disabled={notReady}>{ear === "loading" ? "🧠 Getting ready…" : "▶️ Start listening (SPACE)"}</button>
           : <button className="big rec" onClick={stop}>⏹ Stop (SPACE)</button>}
         <button className="ghost" onClick={reset}>Counts to 0 (R)</button>
         <button className="ghost" onClick={fresh}>Forget all coughs</button>
         {people.length < 3 ? <button className="ghost" onClick={() => setPeople(ps => [...ps, { name: `Judge ${ps.length + 1}`, prints: [] }])}>+ Add a 3rd person</button>
           : <button className="ghost" onClick={() => setPeople(ps => ps.slice(0, 2))}>− Back to 2 people</button>}
         {error && <p className="err">{error}</p>}
-        {ear === "off" && <p className="err">AI ear could not load (no internet?). Using the simple rules only.</p>}
         <p className="muted">Keys: SPACE start/stop · 1, 2, 3 teach that person · R counts to 0. Mic: laptop default (switch off noise-cancel on a wireless mic). Sound is never saved: only 12 numbers per cough.</p>
         <p><a href="/">📱 The app</a> · <a href="/card">🖨️ Print the judges' QR card</a></p>
       </section>
