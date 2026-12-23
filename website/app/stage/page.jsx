@@ -13,6 +13,7 @@ const { listenWindow, WINDOW_SECONDS, STEP_SECONDS } = stageBrain;
 
 const NICE = r => r.startsWith("Too short") ? "👏 clap or knock" : r.startsWith("Too long") ? "🗣️ talking" : "🔊 a sound, not a cough";
 const ZERO = { me: 0, other: 0, unsure: 0 };
+const ROUND_MAX = 40;   // seconds of one round sent to Gemini (the newest 40 s)
 
 export default function Stage() {
   const [owner, setOwner] = useState({ name: "", prints: [] });
@@ -24,27 +25,32 @@ export default function Stage() {
   const [ear, setEar] = useState("loading");
   const [error, setError] = useState("");
   const [, tick] = useState(0);
+  const [gem, setGem] = useState(true);      // online AI second count after each round (same switch as the app)
+  const [check, setCheck] = useState(null);  // {ours, gemini, final, state: "asking"|"done"|"none", why}
   const live = useRef(null), buf = useRef({ chunks: [], got: 0, used: 0 }), counted = useRef([]), busy = useRef(false);
-  const ownerRef = useRef(owner), burst = useRef(null);
-  ownerRef.current = owner;
+  const ownerRef = useRef(owner), burst = useRef(null), round = useRef({ chunks: [], n: 0, rate: 48000 }), countsRef = useRef(ZERO);
+  ownerRef.current = owner; countsRef.current = counts;
 
   useEffect(() => {
     setOwner(readOwner());
     window.kgAlive = true; sessionStorage.kg_tries = 0;       // the page works: see GUARD in layout.jsx
     brain.loadAiEar().then(e => setEar(e ? "on" : "off")); window.__kgStage = stageBrain;
     try { navigator.serviceWorker?.register("/sw.js"); } catch {}
+    try { setGem(localStorage.getItem("kg_gem2") !== "off"); } catch {}
     const t = setInterval(() => tick(x => x + 1), 500); return () => clearInterval(t);
   }, []);
 
   async function start() {
-    setError(""); buf.current = { chunks: [], got: 0, used: 0, rate: 48000 }; counted.current = [];
+    setError(""); setCheck(null); buf.current = { chunks: [], got: 0, used: 0, rate: 48000 }; counted.current = []; round.current = { chunks: [], n: 0, rate: 48000 };
     try {
       const m = await openOne(chunk => {
         const b = buf.current; b.chunks.push(chunk); b.got += chunk.length;
+        const rd = round.current; rd.chunks.push(chunk); rd.n += chunk.length;          // the whole round, newest 40 s
+        while (rd.chunks.length > 1 && rd.n - rd.chunks[0].length >= rd.rate * ROUND_MAX) { rd.n -= rd.chunks[0].length; rd.chunks.shift(); }
         let p = 0; for (const v of chunk) p += v * v; setLevel(Math.min(1, Math.sqrt(p / chunk.length) * 8));
         if (!busy.current && b.got - b.used >= m.rate * STEP_SECONDS) think(m.rate);
       });
-      buf.current.rate = m.rate; live.current = m; setOn(true); return true;
+      buf.current.rate = m.rate; round.current.rate = m.rate; live.current = m; setOn(true); return true;
     } catch (e) { setError("Could not open the microphone. Check it is plugged in and allowed (🔒 next to the address). " + (e?.name || "")); return false; }
   }
 
@@ -71,9 +77,24 @@ export default function Stage() {
     } finally { busy.current = false; }
   }
 
-  function stop() { const m = live.current; live.current = null; m?.stop(); setOn(false); setLevel(0); }
+  async function stop() {
+    const m = live.current; live.current = null; m?.stop(); setOn(false); setLevel(0);
+    // Second count by Gemini (online AI) on the whole round. Our own count stays if it cannot answer.
+    while (busy.current) await new Promise(r => setTimeout(r, 50));                 // let the last window finish
+    const c = countsRef.current, ours = c.me + c.other + c.unsure, rd = round.current;
+    if (!gem || !rd.n) { setCheck(null); return; }
+    if (!navigator.onLine) { setCheck({ ours, state: "none", why: "no internet" }); return; }
+    setCheck({ ours, state: "asking" });
+    const all = new Float32Array(rd.n); let o = 0; for (const ch of rd.chunks) { all.set(ch, o); o += ch.length; }
+    const g = await fetch("/api/listen", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ wav: brain.toWavBase64(all, rd.rate) }), signal: AbortSignal.timeout(20000) })
+      .then(x => x.json()).then(j => j.coughs).catch(() => null);
+    const now = countsRef.current, ours2 = now.me + now.other + now.unsure;
+    if (g == null) { setCheck({ ours: ours2, state: "none", why: "Gemini did not answer" }); return; }
+    setCheck({ ours: ours2, gemini: g, final: Math.abs(g - ours2) >= 2 ? g : ours2, state: "done", secs: Math.round(rd.n / rd.rate) });
+  }
   function give(k, n) { setCounts(x => ({ ...x, [k]: x[k] + n })); }
-  function reset() { setCounts(ZERO); setTicker([]); burst.current = null; }
+  function reset() { setCounts(ZERO); setTicker([]); burst.current = null; setCheck(null); }
   const taught = owner.prints.length > 0, notReady = ear === "loading" || ear === "off" || !taught;
   useEffect(() => {
     const k = e => { if (e.target.tagName === "INPUT") return;
@@ -106,6 +127,13 @@ export default function Stage() {
         {box("unsure", "Not sure", "it does not guess", "#6b7785")}
       </section>
 
+      {check && <section className={`gemcheck ${check.state}`}>
+        {check.state === "asking" && <>🤖 Our code counted <b>{check.ours}</b>. Asking Gemini AI (online) for a second count… (about 10 s)</>}
+        {check.state === "done" && <>Our code: <b>{check.ours}</b> · 🤖 Gemini AI: <b>{check.gemini}</b> · Final count: <b className="final">{check.final}</b>
+          <span className="muted"> {check.final === check.ours ? "(close, so our count stays)" : "(far apart, so Gemini decides)"} · {check.secs} s of sound sent, not saved</span></>}
+        {check.state === "none" && <>Final count: <b className="final">{check.ours}</b> <span className="muted">· our own count on this laptop ({check.why})</span></>}
+      </section>}
+
       <section className="ticker">
         {ticker.length ? ticker.map((x, i) => <span key={i}>{x} · <b>not counted</b></span>) : <span className="muted">Talk, clap or laugh: it shows here and is NOT counted.</span>}
       </section>
@@ -117,7 +145,8 @@ export default function Stage() {
           : <button className="big rec" onClick={stop}>⏹ Stop (SPACE)</button>}
         <button className="ghost" onClick={reset}>Counts to 0 (R)</button>
         {error && <p className="err">{error}</p>}
-        <p className="muted">Keys: SPACE start/stop · R counts to 0. The taught cough lives only in this browser: teach on this laptop, in this window, with this mic (switch off noise-cancel on a wireless mic). Sound is never saved: only 12 numbers per cough.</p>
+        <p className="muted">Keys: SPACE start/stop · R counts to 0. The taught cough lives only in this browser: teach on this laptop, in this window, with this mic (switch off noise-cancel on a wireless mic). Sound is never saved: only 12 numbers per cough. When you press Stop, the round's sound (up to 40 s) is also sent to Gemini AI online for a second count.</p>
+        <label className="muted"><input type="checkbox" style={{ width: "auto", marginRight: 6 }} checked={gem} onChange={e => { setGem(e.target.checked); try { localStorage.setItem("kg_gem2", e.target.checked ? "on" : "off"); } catch {} }} /> 🤖 Gemini second count after each round (untick to keep all sound on this laptop)</label>
         <p><a href="/">📱 The app</a> · <a href="/card">🖨️ Print the judges' QR card</a></p>
       </section>
     </main>
