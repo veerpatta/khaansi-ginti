@@ -140,7 +140,7 @@ export default function Stage() {
         {error && <p className="err">{error}</p>}
         {ear === "off" && <p className="err">AI ear could not load (no internet?). Using the simple rules only.</p>}
         <p className="muted">Keys: SPACE start/stop · 1, 2, 3 teach that person · R counts to 0. Mic: laptop default (switch off noise-cancel on a wireless mic). Sound is never saved: only 12 numbers per cough.</p>
-        <p><a href="/">← Back to the app</a> · <a href="/try">📱 Phone page</a> · <a href="/card">🖨️ Print the judges' QR card</a></p>
+        <p><a href="/">📱 The app</a> · <a href="/card">🖨️ Print the judges' QR card</a></p>
       </section>
     </main>
   );

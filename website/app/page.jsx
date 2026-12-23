@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import * as brain from "../lib/brain";
+import * as fam from "../lib/family";
 
 const SITE = "khaansi-ginti.vercel.app";
 
@@ -56,10 +57,35 @@ export default function Home() {
   const mic = useRef(null), chunks = useRef([]), wake = useRef(null);
 
   const [ear, setEar] = useState("loading");
-  const [gem, setGem] = useState(true);          // Gemini check for the live test (user can switch off)
-  useEffect(() => { setLog(readLog()); try { setPerson(localStorage.getItem("kg_person") || "Dadaji"); } catch {}
+  const [gem, setGem] = useState(true);
+  const [family, setFamily] = useState([]);       // who lives here: names + cough fingerprints (numbers only)
+  const [teaching, setTeaching] = useState(null);  // index of the person being taught
+  const [left, setLeft] = useState(0);
+  const [note, setNote] = useState("");
+  const [who, setWho] = useState({});
+  const [check, setCheck] = useState({ right: 0, wrong: 0 });
+  const [marked, setMarked] = useState(false);
+  const famRef = useRef([]); famRef.current = family;
+  function saveFam(f) { setFamily(f); fam.saveFamily(f); }          // Gemini check for the live test (user can switch off)
+  useEffect(() => { setFamily(fam.readFamily()); setWho(fam.readWho()); setCheck(fam.readCheck()); setLog(readLog()); try { setPerson(localStorage.getItem("kg_person") || "Dadaji"); } catch {}
     brain.loadAiEar().then(e => setEar(e ? "on" : "off")); window.__kg = brain;
     try { setGem(localStorage.getItem("kg_gem") !== "off"); } catch {} }, []);
+
+  // Teach: the person coughs 3 times in 6 seconds. We keep only 12 numbers per cough.
+  async function teach(i) {
+    if (mic.current) return;
+    setError(""); setNote(""); setTeaching(i); chunks.current = [];
+    try {
+      const m = await openMic(c => { chunks.current.push(c); let p = 0; for (const v of c) p += v * v; setLevel(Math.min(1, Math.sqrt(p / c.length) * 8)); });
+      for (let s = 6; s > 0; s--) { setLeft(s); await new Promise(r => setTimeout(r, 1000)); }
+      m.stop(); setLevel(0);
+      const r = await brain.countCoughs(join(chunks.current), m.rate); chunks.current = [];
+      const prints = fam.printsOf(r), f = famRef.current, name = f[i].name;
+      if (!prints.length) setNote(`No cough heard from ${name}. Come closer and cough louder.`);
+      else { saveFam(f.map((p, k) => k === i ? { ...p, prints: [...p.prints, ...prints].slice(-fam.MAX_PRINTS) } : p)); setNote(`Learnt ${name}'s cough (${prints.length} heard). Now press Start listening and anyone can cough.`); }
+    } catch { setError("Microphone not allowed. Please allow the mic and try again."); }
+    setTeaching(null); setLeft(0);
+  }
 
   async function startTest() {
     setError(""); setResult(null); chunks.current = [];
@@ -86,7 +112,8 @@ export default function Home() {
       .then(x => x.json()).then(j => j.coughs).catch(() => null);
     r.final = g != null && Math.abs(g - r.coughs) >= 2 ? g : r.coughs;
     r.checked = g != null;
-    setResult(r);
+    r.split = fam.splitByPerson(r, famRef.current);
+    setMarked(false); setResult(r);
   }
   useEffect(() => {
     const k = e => { if (e.code === "Space" && tab === "test" && e.target.tagName !== "INPUT") { e.preventDefault(); recording ? stopTest() : startTest(); } };
@@ -104,6 +131,7 @@ export default function Home() {
           const sound = join(chunks.current); chunks.current = []; got = 0;
           brain.countCoughs(sound, rate).then(r => {
             const l = brain.addCoughs(readLog(), new Date(), r.coughs); saveLog(l); setLog({ ...l });
+            const sp = fam.splitByPerson(r, famRef.current); if (sp) setWho({ ...fam.addWho(brain.nightOf(new Date()), sp, famRef.current) });
             setTonight(t => t + r.coughs);
           });
         }
@@ -141,6 +169,24 @@ export default function Home() {
       </nav>
       {error && <p className="err">{error}</p>}
 
+      {tab === "test" && <section className="card family">
+        <h2>Who lives here? <small className="muted">Teach the app each person's cough (optional)</small></h2>
+        <div className="teach">
+          {family.map((p, i) => <div key={i} className="who" style={{ borderColor: fam.COLORS[i] }}>
+            <input value={p.name} style={{ color: fam.COLORS[i] }} aria-label={`Person ${i + 1} name`}
+              onChange={e => saveFam(family.map((q, k) => k === i ? { ...q, name: e.target.value.slice(0, 14) } : q))} />
+            <div className="dots">{Array.from({ length: 3 }, (_, k) => <i key={k} style={{ background: k < p.prints.length ? fam.COLORS[i] : undefined }} />)}</div>
+            <button className={`teachbtn ${teaching === i ? "rec" : ""}`} style={teaching === i ? undefined : { background: fam.COLORS[i] }}
+              onClick={() => teach(i)} disabled={recording || teaching !== null || ear === "loading"}>
+              {teaching === i ? `🎤 Cough 3 times… ${left}` : p.prints.length ? "🔁 Teach again" : `🎤 Teach ${p.name}`}</button>
+          </div>)}
+          {family.length < fam.MAX_PEOPLE ? <button className="who add" onClick={() => saveFam([...family, { name: `Person ${family.length + 1}`, prints: [] }])}>+ Add a person</button>
+            : <button className="who add" onClick={() => saveFam(family.slice(0, 2))}>− Back to 2 people</button>}
+        </div>
+        {note && <p className="note">{note}</p>}
+        <p className="muted">Every cough sounds a little different: deep or high, rough or smooth. The app turns each cough into 12 numbers and matches it to the nearest person. If two people sound too alike, it says <b>Not sure</b> instead of guessing.</p>
+      </section>}
+
       {tab === "test" && <section className="grid">
         <div className="card">
           <h2>Cough 3 times, clap once</h2>
@@ -156,6 +202,13 @@ export default function Home() {
         <div className="card">
           {!result ? <p className="muted">{ms === "counting" ? "Counting…" : "The result will show here."}</p> : <>
             <div className="count">{result.final} {result.final === 1 ? "cough" : "coughs"}</div>
+            {result.split && result.final > 0 && <div className="split">
+              {family.map((p, k) => p.prints.length ? <div key={k} style={{ background: fam.COLORS[k] }}><b>{result.split.per[k]}</b><span>{p.name}</span></div> : null)}
+              {result.split.unsure > 0 && <div className="unsure"><b>{result.split.unsure}</b><span>Not sure</span></div>}
+            </div>}
+            {result.split && result.final > 0 && (marked ? <p className="muted">Thanks. Right {check.right} · Wrong {check.wrong} so far.</p>
+              : <p className="checkrow">Was it right? <button onClick={() => { setCheck(fam.addCheck(true)); setMarked(true); }}>✔ Yes</button>
+                <button onClick={() => { setCheck(fam.addCheck(false)); setMarked(true); }}>✘ No</button></p>)}
             {Math.max(...result.loud) < -70 && <p className="err">The microphone is almost silent. Check the mic is on and not muted.</p>}
             <SoundPicture result={result} />
             <details><summary className="muted">See each sound</summary>
@@ -180,11 +233,14 @@ export default function Home() {
             <div><b>{s.busiestHour}</b><span>most coughs around</span></div>
             <div><b>{brain.nightsWithCough(log)}</b><span>nights with cough</span></div></div>
           <div className="bars">{rows.map(([h, c]) => <div key={h} className="bar"><i style={{ height: `${(c / top) * 100}%` }} title={`${c}`} /><span>{h.replace(" PM", "p").replace(" AM", "a")}</span><em>{c}</em></div>)}</div>
+          {who[shown] && <div className="split">{Object.entries(who[shown]).map(([n, c]) => {
+            const k = family.findIndex(p => p.name === n);
+            return <div key={n} className={k < 0 ? "unsure" : ""} style={k >= 0 ? { background: fam.COLORS[k] } : undefined}><b>{c}</b><span>{n}</span></div>; })}</div>}
           <pre className="report">{brain.morningReport(log, shown, person)}</pre>
           <button onClick={askAi}>✨ Write it in simple Hindi with AI</button>
           {ai && <div className="ai">{ai.text && <p>{ai.text}</p>}<small>{ai.note}{ai.total ? ` · ${ai.total} ms` : ""}</small></div>}
           <p className="warn">AI can be wrong, please check. Only numbers go to the AI, never sound or names.</p>
-          <button className="ghost" onClick={() => { saveLog({}); setLog({}); }}>Delete all saved nights</button>
+          <button className="ghost" onClick={() => { saveLog({}); setLog({}); fam.clearWho(); setWho({}); }}>Delete all saved nights</button>
         </>}
       </section>}
 
@@ -195,13 +251,14 @@ export default function Home() {
           <li>The normal room level is measured. A sound 6 dB louder starts a burst. A new blast inside a burst = a new cough (khu-khu-khu = 3).</li>
           <li>Each burst goes through 3 rules: not too short (clap), not too long (talking), and the AI ear (Google's YAMNet, runs in this browser) hears it, then our own cough brain (trained on 7,000 real recordings from the internet) must give a cough score of 0.96 or more. The AI ear also listens everywhere, so a quiet cough it is sure about is counted too.</li>
           <li>Live test only, if switched on: Gemini (Google's AI) also listens to the test sound, and the app combines both into one answer. If the two counts are far apart (2 or more), Gemini decides, because in our tests it heard better in a loud hall. At night no sound is ever sent.</li>
-          <li>Every hour's count is saved. In the morning you get a chart to show the doctor.</li></ol>
+          <li>Every hour's count is saved. In the morning you get a chart to show the doctor.</li>
+          <li><b>Whose cough?</b> With one microphone the app cannot hear where a cough comes from, but it can hear how it sounds. Each person coughs 3 times to teach it. Every cough becomes 12 numbers (MFCC, the maths phones use for voices). A new cough goes to the nearest person. If two people are almost equally near, it says Not sure. On 17 public cough recordings: 2 people right 83%, wrong 3.5%; 3 people right 74%, wrong 5%. Your own check on this device: right {check.right}, wrong {check.wrong} <button className="ghost" onClick={() => setCheck(fam.clearCheck())}>reset</button></li></ol>
         <p><b>Why?</b> In Rajsamand's marble belt, many workers cough for years and say "bas khaansi hai". A chart of real numbers helps a family decide to go for a free check-up.</p>
         <p><b>Honest limits:</b> a sneeze, deep breathing or a laugh can sometimes be counted. Very soft coughs in a very loud room can be missed. It is not a medical device.</p>
         <p className="muted">Inspired by Wadhwani AI "Cough Against TB" and Google's HeAR research.</p>
       </section>}
 
-      <footer>Made by <b>Crystal Pamecha</b>, Class 8 · Shri Veer Patta Senior Secondary School, Amet · <a href="https://vpps.co.in">vpps.co.in</a><br /><small>Online version of the Python project · {SITE} · <a href="/stage">🎙️ Stage mode</a> · <a href="/try">📱 Try on a phone</a></small></footer>
+      <footer>Made by <b>Crystal Pamecha</b>, Class 8 · Shri Veer Patta Senior Secondary School, Amet · <a href="https://vpps.co.in">vpps.co.in</a><br /><small>Online version of the Python project · {SITE} · <a href="/stage">📺 Big screen mode</a></small></footer>
     </main>
   );
 }
