@@ -248,6 +248,7 @@ export default function Home() {
             {teaching ? `🎤 Cough 3 times… ${left}` : owner.prints.length ? `🔁 Teach ${owner.name || "again"} again` : `🎤 Teach ${owner.name || "this person"}'s cough`}</button>
         </div>
         {note && <p className="note">{note}</p>}
+        <p className="note">💾 The taught cough is saved only in this browser. Teach on the same device and mic you will use, in the same window (on the finale laptop: the window the Khaansi Ginti icon opens).</p>
         <p className="muted">Teach once, on the phone or mic you will use. The app turns each cough into 12 numbers. A new cough gets one of three answers: <b>{owner.name || "this person"}</b>, <b>someone else</b>, or <b>Not sure</b>. It never guesses when it is not sure.</p>
       </section>}
 

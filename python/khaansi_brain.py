@@ -338,6 +338,7 @@ def count_coughs(samples, rate, start_db=START_DB):
         "line": round(room + start_db, 1),
         "room": round(room, 1),
         "ai": load_ai_ear() is not None,
+        "clean": sound,                 # cleaned sound, only for the 12-number fingerprints (never saved)
     }
 
 

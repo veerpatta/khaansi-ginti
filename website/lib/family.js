@@ -8,7 +8,7 @@ const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "") ?
 const put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
 export function readOwner() {
-  const o = get(OWNER, null); if (o?.name) return o;
+  const o = get(OWNER, null); if (o && (o.name || o.prints?.length)) return { name: o.name || "", prints: o.prints || [] };   // an empty name never loses the taught cough
   const old = get(OLD, null); if (Array.isArray(old) && old[0]?.name) return { name: old[0].name, prints: old[0].prints || [] };
   return { name: "Dadaji", prints: [] };
 }

@@ -97,7 +97,7 @@ export default function Stage() {
         <div><h1>🫁 Khaansi Ginti · Big screen</h1><p>One microphone. Is it {name}'s cough, someone else's, or not sure?</p></div>
         <img src="/vpps-logo.png" alt="Veer Patta school logo" className="logo" />
       </header>
-      {!taught && <p className="ear bad">🔴 Nobody is taught yet. Open <a href="/">the app</a>, teach {name}'s cough on this mic, then come back.</p>}
+      {!taught && <p className="ear bad">🔴 Nobody is taught in this browser yet. Open <a href="/">the app</a> in this same window, teach {name}'s cough with this mic, then come back.</p>}
 
       <section className="beds b3">
         {box("me", name, counts.me === 1 ? "cough" : "coughs", "#0b6e6e")}
@@ -116,7 +116,7 @@ export default function Stage() {
           : <button className="big rec" onClick={stop}>⏹ Stop (SPACE)</button>}
         <button className="ghost" onClick={reset}>Counts to 0 (R)</button>
         {error && <p className="err">{error}</p>}
-        <p className="muted">Keys: SPACE start/stop · R counts to 0. Use the same mic that was used for teaching (switch off noise-cancel on a wireless mic). Sound is never saved: only 12 numbers per cough.</p>
+        <p className="muted">Keys: SPACE start/stop · R counts to 0. The taught cough lives only in this browser: teach on this laptop, in this window, with this mic (switch off noise-cancel on a wireless mic). Sound is never saved: only 12 numbers per cough.</p>
         <p><a href="/">📱 The app</a> · <a href="/card">🖨️ Print the judges' QR card</a></p>
       </section>
     </main>
