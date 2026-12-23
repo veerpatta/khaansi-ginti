@@ -54,7 +54,7 @@ export default function Stage() {
     } catch (e) { setError("Could not open the microphone. Check it is plugged in and allowed (🔒 next to the address). " + (e?.name || "")); return false; }
   }
 
-  async function think(rate) {
+  async function think(rate, isLast = false) {
     busy.current = true;
     const b = buf.current, fresh = (b.got - b.used) / rate;
     const keep = Math.floor(rate * Math.min(10, Math.max(WINDOW_SECONDS, fresh + 1.5)));   // slow laptop? look further back
@@ -63,7 +63,7 @@ export default function Stage() {
     let have = n; while (b.chunks.length && have - b.chunks[0].length >= rate * 10) { have -= b.chunks[0].length; b.chunks.shift(); }   // forget old sound
     b.used = b.got;
     try {
-      const r = await listenWindow(win, rate, startSec, counted.current);
+      const r = await listenWindow(win, rate, startSec, counted.current, isLast);
       for (const c of r.coughs) {
         // A burst (coughs less than 1.2 s apart) is judged together: take its coughs back, decide again.
         let g = burst.current;
@@ -81,6 +81,8 @@ export default function Stage() {
     const m = live.current; live.current = null; m?.stop(); setOn(false); setLevel(0);
     // Second count by Gemini (online AI) on the whole round. Our own count stays if it cannot answer.
     while (busy.current) await new Promise(r => setTimeout(r, 50));                 // let the last window finish
+    if (buf.current.got) await think(buf.current.rate, true);                       // then look at the newest seconds too: a cough just before Stop counts
+    await new Promise(r => setTimeout(r, 100));                                     // let the screen take the new numbers
     const c = countsRef.current, ours = c.me + c.other + c.unsure, rd = round.current;
     if (!gem || !rd.n) { setCheck(null); return; }
     if (!navigator.onLine) { setCheck({ ours, state: "none", why: "no internet" }); return; }
