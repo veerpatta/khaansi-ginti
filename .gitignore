@@ -10,3 +10,4 @@ yamnet.tflite
 .vercel
 website/package-lock.json
 website/public/ai/audio_wasm_internal.*
+!website/public/ai/yamnet.tflite
