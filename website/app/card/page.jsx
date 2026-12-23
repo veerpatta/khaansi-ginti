@@ -7,7 +7,7 @@ function Card() {
       <p className="lead">Open the app on <b>your own phone</b></p>
       <img src="/try-qr.svg" alt="QR code to khaansi-ginti.vercel.app" />
       <ol><li>Scan with your phone camera</li><li>Type your name, tap <b>Teach</b>, allow the mic, cough 3 times</li><li>Tap <b>Start listening</b>: cough, clap or talk. It says: you, someone else, or Not sure</li></ol>
-      <p className="small">khaansi-ginti.vercel.app · Counts on your phone. Online AI stays off unless you tick it.</p>
+      <p className="small">khaansi-ginti.vercel.app · Counts on your phone. The short test sound also goes to Google's Gemini AI for a second count (untick to stop). Night sound never leaves the phone.</p>
     </div>
   );
 }
