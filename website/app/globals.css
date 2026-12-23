@@ -70,3 +70,12 @@ button:disabled{opacity:.55;cursor:default}.big.rec:disabled,.teachbtn.rec:disab
 .teach{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .who.add{border:3px dashed #c9d8e6;background:#fff;color:var(--muted);min-height:64px}
 .checkrow{display:flex;gap:8px;align-items:center;justify-content:center}
+/* 23 Dec: AI ear status, always visible */
+.ear{margin:8px 0;padding:8px 10px;border-radius:10px;font-weight:700;font-size:15px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ear.ok{background:#e3f6e8;color:#166534}.ear.wait{background:#fff7e0;color:#8a5a00}.ear.bad{background:#fde8e8;color:#9b1c1c}
+.ear button{padding:6px 12px;min-height:36px;font-size:14px}
+/* 23 Dec: small phones. Judge names were cut off and the Start button ran past the edge. */
+.bed{min-width:0}.bed button{max-width:100%;white-space:normal}
+@media(max-width:760px){.bedname{font-size:clamp(18px,6vw,30px)}.stagebar .big{min-width:0;width:100%}}
+@media(max-width:480px){.bed{padding:10px}.bigcount{font-size:72px}.unit{font-size:16px}.unsurebed .bedname{font-size:20px}}
+@media(max-width:480px){.beds.b2,.beds.b3,.beds.b4{grid-template-columns:1fr}.bedname{font-size:22px}}

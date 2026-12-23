@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as brain from "../lib/brain";
 import * as fam from "../lib/family";
+import { EarStatus } from "./ear";
 
 const SITE = "khaansi-ginti.vercel.app";
 
@@ -57,7 +58,7 @@ export default function Home() {
   const mic = useRef(null), chunks = useRef([]), wake = useRef(null);
 
   const [ear, setEar] = useState("loading");
-  const [gem, setGem] = useState(true);
+  const [gem, setGem] = useState(false);   // online AI: OFF unless the person switches it on
   const [family, setFamily] = useState([]);       // who lives here: names + cough fingerprints (numbers only)
   const [teaching, setTeaching] = useState(null);  // index of the person being taught
   const [left, setLeft] = useState(0);
@@ -69,7 +70,11 @@ export default function Home() {
   function saveFam(f) { setFamily(f); fam.saveFamily(f); }          // Gemini check for the live test (user can switch off)
   useEffect(() => { setFamily(fam.readFamily()); setWho(fam.readWho()); setCheck(fam.readCheck()); setLog(readLog()); try { setPerson(localStorage.getItem("kg_person") || "Dadaji"); } catch {}
     brain.loadAiEar().then(e => setEar(e ? "on" : "off")); window.__kg = brain;
-    try { setGem(localStorage.getItem("kg_gem") !== "off"); } catch {} }, []);
+    try { navigator.serviceWorker?.register("/sw.js"); } catch {}       // keeps the app + AI ear for offline use
+    try { setGem(localStorage.getItem("kg_gem") === "on"); } catch {} }, []);
+  function retryEar() { setEar("loading"); brain.setRulesOnly(false); brain.loadAiEar().then(e => setEar(e ? "on" : "off")); }
+  function rulesOnly() { brain.setRulesOnly(true); setEar("rules"); }
+  const notReady = ear === "loading" || ear === "off";
 
   // Teach: the person coughs 3 times in 6 seconds. We keep only 12 numbers per cough.
   async function teach(i) {
@@ -116,7 +121,7 @@ export default function Home() {
     setMarked(false); setResult(r);
   }
   useEffect(() => {
-    const k = e => { if (e.code === "Space" && tab === "test" && e.target.tagName !== "INPUT") { e.preventDefault(); recording ? stopTest() : startTest(); } };
+    const k = e => { if (e.code === "Space" && tab === "test" && e.target.tagName !== "INPUT" && (recording || !notReady)) { e.preventDefault(); recording ? stopTest() : startTest(); } };
     window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
   });
 
@@ -151,7 +156,7 @@ export default function Home() {
     setAi({ note: "Asking AI…" });
     const t0 = performance.now();
     const r = await fetch("/api/report", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ total: s.total, busiestHour: s.busiestHour, hours: Object.fromEntries(rows), nights: brain.nightsWithCough(log) }) })
+      body: JSON.stringify({ total: s.total, busiestHour: s.busiestHour, hours: Object.fromEntries(rows), nights: brain.nightsInRow(log) }) })
       .then(x => x.json()).catch(() => ({ text: null, note: "No internet. Showing our own report." }));
     setAi({ ...r, total: Math.round(performance.now() - t0) });
   }
@@ -177,27 +182,27 @@ export default function Home() {
               onChange={e => saveFam(family.map((q, k) => k === i ? { ...q, name: e.target.value.slice(0, 14) } : q))} />
             <div className="dots">{Array.from({ length: 3 }, (_, k) => <i key={k} style={{ background: k < p.prints.length ? fam.COLORS[i] : undefined }} />)}</div>
             <button className={`teachbtn ${teaching === i ? "rec" : ""}`} style={teaching === i ? undefined : { background: fam.COLORS[i] }}
-              onClick={() => teach(i)} disabled={recording || teaching !== null || ear === "loading"}>
+              onClick={() => teach(i)} disabled={recording || teaching !== null || notReady}>
               {teaching === i ? `🎤 Cough 3 times… ${left}` : p.prints.length ? "🔁 Teach again" : `🎤 Teach ${p.name}`}</button>
           </div>)}
           {family.length < fam.MAX_PEOPLE ? <button className="who add" onClick={() => saveFam([...family, { name: `Person ${family.length + 1}`, prints: [] }])}>+ Add a person</button>
             : <button className="who add" onClick={() => saveFam(family.slice(0, 2))}>− Back to 2 people</button>}
         </div>
         {note && <p className="note">{note}</p>}
-        <p className="muted">Every cough sounds a little different: deep or high, rough or smooth. The app turns each cough into 12 numbers and matches it to the nearest person. If two people sound too alike, it says <b>Not sure</b> instead of guessing.</p>
+        <p className="muted">Every cough sounds a little different: deep or high, rough or smooth. The app turns each cough into 12 numbers and <b>guesses</b> the nearest person. Coughs close together are judged together. If two people sound too alike, or the cough sounds like nobody it was taught, it says <b>Not sure</b>. Teach everyone in the room.</p>
       </section>}
 
       {tab === "test" && <section className="grid">
         <div className="card">
           <h2>Cough 3 times, clap once</h2>
           <p>Press the button (or SPACE), make the sounds within 1 metre of the laptop, press again. The sound is not saved.</p>
-          <button className={`big ${recording ? "rec" : ""}`} onClick={recording ? stopTest : startTest}>
+          <EarStatus ear={ear} retry={retryEar} rulesOnly={rulesOnly} />
+          <button className={`big ${recording ? "rec" : ""}`} onClick={recording ? stopTest : startTest} disabled={!recording && notReady}>
             {recording ? "⏹ Stop and count" : "🎤 Start listening"}</button>
           <div className="meter"><div style={{ width: `${level * 100}%` }} /></div>
           <ul className="rules"><li><b>Rule 1:</b> loud part shorter than 0.06 s = clap or knock</li>
             <li><b>Rule 2:</b> longer than 1.2 s = talking</li><li><b>Rule 3:</b> the AI ear (YAMNet) hears the sound and our own trained cough brain gives a cough score. 0.96 or more = cough. It also catches quiet coughs.</li></ul>
-          <label className="muted"><input type="checkbox" style={{ width: "auto", marginRight: 6 }} checked={gem} onChange={e => { setGem(e.target.checked); try { localStorage.setItem("kg_gem", e.target.checked ? "on" : "off"); } catch {} }} /> 🤖 Also use Gemini AI for this test (needs internet; only this test sound is sent, never at night).</label>
-          <p className="muted">{ear === "on" ? "🧠 AI ear ready (runs in this browser, sound never leaves)" : ear === "loading" ? "🧠 Loading the AI ear…" : "AI ear could not load. Using the simple rules only."}</p>
+          <label className="muted"><input type="checkbox" style={{ width: "auto", marginRight: 6 }} checked={gem} onChange={e => { setGem(e.target.checked); try { localStorage.setItem("kg_gem", e.target.checked ? "on" : "off"); } catch {} }} /> 🤖 Also send this test sound to Gemini AI online (off unless you tick it; never at night).</label>
         </div>
         <div className="card">
           {!result ? <p className="muted">{ms === "counting" ? "Counting…" : "The result will show here."}</p> : <>
@@ -221,7 +226,8 @@ export default function Home() {
       {tab === "night" && <section className="card">
         <h2>Night watch for <input value={person} onChange={e => { setPerson(e.target.value); try { localStorage.setItem("kg_person", e.target.value); } catch {} }} /></h2>
         <p>Keep the phone or laptop near the bed, plugged in, screen on. Every 10 seconds it counts, then throws the sound away. Only the number is kept, in this browser.</p>
-        {!watching ? <button className="big" onClick={startNight}>▶️ Start night watch</button>
+        <EarStatus ear={ear} retry={retryEar} rulesOnly={rulesOnly} />
+        {!watching ? <button className="big" onClick={startNight} disabled={notReady}>▶️ Start night watch</button>
           : <button className="big rec" onClick={stopNight}>⏹ Stop</button>}
         {watching && <p className="count">👂 {tonight} coughs since start</p>}
       </section>}
@@ -231,7 +237,7 @@ export default function Home() {
           <select value={shown} onChange={e => { setNight(e.target.value); setAi(null); }}>{nights.map(n => <option key={n}>{n}</option>)}</select>
           <div className="stats"><div><b>{s.total}</b><span>coughs this night</span></div>
             <div><b>{s.busiestHour}</b><span>most coughs around</span></div>
-            <div><b>{brain.nightsWithCough(log)}</b><span>nights with cough</span></div></div>
+            <div><b>{brain.nightsInRow(log)}</b><span>nights in a row with cough</span></div></div>
           <div className="bars">{rows.map(([h, c]) => <div key={h} className="bar"><i style={{ height: `${(c / top) * 100}%` }} title={`${c}`} /><span>{h.replace(" PM", "p").replace(" AM", "a")}</span><em>{c}</em></div>)}</div>
           {who[shown] && <div className="split">{Object.entries(who[shown]).map(([n, c]) => {
             const k = family.findIndex(p => p.name === n);
@@ -250,15 +256,15 @@ export default function Home() {
           <li>The sound is cut into 20 ms slices. Each slice gets a loudness number.</li>
           <li>The normal room level is measured. A sound 6 dB louder starts a burst. A new blast inside a burst = a new cough (khu-khu-khu = 3).</li>
           <li>Each burst goes through 3 rules: not too short (clap), not too long (talking), and the AI ear (Google's YAMNet, runs in this browser) hears it, then our own cough brain (trained on 7,000 real recordings from the internet) must give a cough score of 0.96 or more. The AI ear also listens everywhere, so a quiet cough it is sure about is counted too.</li>
-          <li>Live test only, if switched on: Gemini (Google's AI) also listens to the test sound, and the app combines both into one answer. If the two counts are far apart (2 or more), Gemini decides, because in our tests it heard better in a loud hall. At night no sound is ever sent.</li>
-          <li>Every hour's count is saved. In the morning you get a chart to show the doctor.</li>
-          <li><b>Whose cough?</b> With one microphone the app cannot hear where a cough comes from, but it can hear how it sounds. Each person coughs 3 times to teach it. Every cough becomes 12 numbers (MFCC, the maths phones use for voices). A new cough goes to the nearest person. If two people are almost equally near, it says Not sure. On 17 public cough recordings: 2 people right 83%, wrong 3.5%; 3 people right 74%, wrong 5%. Your own check on this device: right {check.right}, wrong {check.wrong} <button className="ghost" onClick={() => setCheck(fam.clearCheck())}>reset</button></li></ol>
+          <li>Live test only, and only if you tick the box (it is off at first): Gemini (Google's AI) also listens to the test sound, and the app combines both into one answer. If the two counts are far apart (2 or more), Gemini decides, because in our tests it heard better in a loud hall. At night no sound is ever sent.</li>
+          <li>Every hour's count is saved. In the morning you get a chart to show the doctor. The "2 weeks" message needs 14 real nights in a row with cough (the practice night does not count).</li>
+          <li><b>Whose cough?</b> With one microphone the app cannot hear where a cough comes from, but it can hear how it sounds. Each person coughs 3 times to teach it. Every cough becomes 12 numbers (MFCC, the maths phones use for voices). Coughs less than 1.2 s apart are one burst and are judged together, like hearing a sentence instead of one word. The app guesses the nearest person, or says Not sure when two people are almost equally near, when the cough is far from everyone taught, or when a burst seems to mix two people. On 17 public cough recordings (bursts of 3 coughs): 2 people right 85%, wrong 1%, not sure 14%; 3 people right 80%, wrong 2%. A person it was never taught still gets a name about 3 times in 10, so teach everyone in the room. Public clips are easier than a real room: test it yourself. Your own check on this device: right {check.right}, wrong {check.wrong} <button className="ghost" onClick={() => setCheck(fam.clearCheck())}>reset</button></li></ol>
         <p><b>Why?</b> In Rajsamand's marble belt, many workers cough for years and say "bas khaansi hai". A chart of real numbers helps a family decide to go for a free check-up.</p>
         <p><b>Honest limits:</b> a sneeze, deep breathing or a laugh can sometimes be counted. Very soft coughs in a very loud room can be missed. It is not a medical device.</p>
         <p className="muted">Inspired by Wadhwani AI "Cough Against TB" and Google's HeAR research.</p>
       </section>}
 
-      <footer>Made by <b>Crystal Pamecha</b>, Class 8 · Shri Veer Patta Senior Secondary School, Amet · <a href="https://vpps.co.in">vpps.co.in</a><br /><small>Online version of the Python project · {SITE} · <a href="/stage">📺 Big screen mode</a></small></footer>
+      <footer>Made by a school student for the LEAD Coding Championship<br /><small>Online version of the Python project · {SITE} · <a href="/stage">📺 Big screen mode</a></small></footer>
     </main>
   );
 }

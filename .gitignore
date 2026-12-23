@@ -9,3 +9,4 @@ node_modules/
 yamnet.tflite
 .vercel
 website/package-lock.json
+website/public/ai/audio_wasm_internal.*

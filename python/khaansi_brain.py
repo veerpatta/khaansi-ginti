@@ -414,7 +414,21 @@ def night_summary(log, night):
 
 
 def nights_with_cough(log):
-    return sum(1 for n in log if sum(log[n].values()) > 0)
+    """Real nights IN A ROW with a cough, counted back from the latest saved night (23 Dec).
+    The practice night and gaps do not count, so 14 scattered nights never mean '2 weeks'."""
+    real = []
+    for n in log:
+        try:
+            real.append(datetime.date.fromisoformat(n))
+        except ValueError:
+            pass                      # "PRACTICE (made-up)" and other names
+    if not real:
+        return 0
+    day, count = max(real), 0
+    while sum(log.get(day.isoformat(), {}).values()) > 0:
+        count += 1
+        day -= datetime.timedelta(days=1)
+    return count
 
 
 # ---------------------------------------------------------------
@@ -432,7 +446,7 @@ def morning_report(log, night, person):
         "",
         f"Coughs counted: {s['total']}",
         f"Most coughs: around {s['busiest_hour']} ({s['busiest_count']} coughs)",
-        f"Nights with cough so far: {days}",
+        f"Nights in a row with cough: {days}",
         "",
         f"{person} ne raat mein {s['total']} baar khaansa.",
         f"Sabse zyada khaansi {s['busiest_hour']} ke aas-paas hui.",

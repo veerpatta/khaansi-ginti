@@ -16,7 +16,7 @@ export async function listenWindow(x, rate, start, counted, isLast = false) {
     if (!isLast && e.at + e.length > len - 0.4) continue;        // may be cut; the next window sees it whole
     const t = start + e.at;
     if (counted.some(c => Math.abs(c.t - t) < SAME_COUGH_SECONDS)) continue;   // already seen in the last window
-    if (e.isCough) { const c = { t, print: fingerprint(r.clean, e.at, e.length), score: e.score }; counted.push(c); coughs.push(c); }
+    if (e.isCough) { const c = { t, end: t + e.length, print: fingerprint(r.clean, e.at, e.length), score: e.score }; counted.push(c); coughs.push(c); }
     else if (!others.some(o => Math.abs(o.t - t) < SAME_COUGH_SECONDS)) { others.push({ t, reason: e.reason }); counted.push({ t }); }
   }
   return { coughs, others };
