@@ -523,9 +523,9 @@ def ai_report(log, night, api_key):
 # 7b. Optional: Gemini double-checks the 10-second LIVE TEST (never the night)
 # ---------------------------------------------------------------
 GEMINI_ASK = """This is a short recording from a laptop microphone, maybe in a noisy hall.
-Count every COUGH you hear, including small, quiet or weak coughs and throat clearing.
+Count every COUGH you hear, including small or quiet coughs.
 Each separate cough sound counts as 1 (a "khu-khu-khu" is 3 coughs).
-Do NOT count talking, laughing, sneezing, breathing, claps, knocks, music or crowd noise.
+Do NOT count throat clearing, talking, laughing, sneezing, breathing, claps, knocks, music, traffic or crowd noise.
 Reply only with JSON: {"coughs": <number>, "times": [<seconds from start of each cough>]}"""
 
 
@@ -566,16 +566,15 @@ def gemini_count(samples, rate, api_key):
 
 def final_count(samples, rate, start_db=START_DB, api_key=""):
     """ONE answer for the live test. Our counter always counts.
-    If Gemini is on and its count is far from ours (2 or more apart), Gemini decides,
-    because in our tests it heard coughs better in a loud hall. Otherwise we keep ours."""
+    If Gemini is on, we show the HIGHER of the two counts: on 45 recordings of real
+    people (23 Dec) both counters mostly MISSED coughs rather than adding extra ones."""
     result = count_coughs(samples, rate, start_db)
     result["final"], result["checked"] = result["coughs"], False
     if api_key:
         g, _note = gemini_count(samples, rate, api_key)
         if g is not None:
             result["checked"] = True
-            if abs(g - result["coughs"]) >= 2:
-                result["final"] = g
+            result["final"] = max(g, result["coughs"])
     return result
 
 

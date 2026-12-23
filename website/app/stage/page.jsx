@@ -54,7 +54,7 @@ export default function Stage() {
     } catch (e) { setError("Could not open the microphone. Check it is plugged in and allowed (🔒 next to the address). " + (e?.name || "")); return false; }
   }
 
-  async function think(rate) {
+  async function think(rate, isLast = false) {
     busy.current = true;
     const b = buf.current, fresh = (b.got - b.used) / rate;
     const keep = Math.floor(rate * Math.min(10, Math.max(WINDOW_SECONDS, fresh + 1.5)));   // slow laptop? look further back
@@ -63,7 +63,7 @@ export default function Stage() {
     let have = n; while (b.chunks.length && have - b.chunks[0].length >= rate * 10) { have -= b.chunks[0].length; b.chunks.shift(); }   // forget old sound
     b.used = b.got;
     try {
-      const r = await listenWindow(win, rate, startSec, counted.current);
+      const r = await listenWindow(win, rate, startSec, counted.current, isLast);
       for (const c of r.coughs) {
         // A burst (coughs less than 1.2 s apart) is judged together: take its coughs back, decide again.
         let g = burst.current;
@@ -81,6 +81,8 @@ export default function Stage() {
     const m = live.current; live.current = null; m?.stop(); setOn(false); setLevel(0);
     // Second count by Gemini (online AI) on the whole round. Our own count stays if it cannot answer.
     while (busy.current) await new Promise(r => setTimeout(r, 50));                 // let the last window finish
+    if (buf.current.got) await think(buf.current.rate, true);                       // then look at the newest seconds too: a cough just before Stop counts
+    await new Promise(r => setTimeout(r, 100));                                     // let the screen take the new numbers
     const c = countsRef.current, ours = c.me + c.other + c.unsure, rd = round.current;
     if (!gem || !rd.n) { setCheck(null); return; }
     if (!navigator.onLine) { setCheck({ ours, state: "none", why: "no internet" }); return; }
@@ -91,7 +93,7 @@ export default function Stage() {
       .then(x => x.json()).then(j => j.coughs).catch(() => null);
     const now = countsRef.current, ours2 = now.me + now.other + now.unsure;
     if (g == null) { setCheck({ ours: ours2, state: "none", why: "Gemini did not answer" }); return; }
-    setCheck({ ours: ours2, gemini: g, final: Math.abs(g - ours2) >= 2 ? g : ours2, state: "done", secs: Math.round(rd.n / rd.rate) });
+    setCheck({ ours: ours2, gemini: g, final: Math.max(g, ours2), state: "done", secs: Math.round(rd.n / rd.rate) });
   }
   function give(k, n) { setCounts(x => ({ ...x, [k]: x[k] + n })); }
   function reset() { setCounts(ZERO); setTicker([]); burst.current = null; setCheck(null); }
@@ -130,7 +132,7 @@ export default function Stage() {
       {check && <section className={`gemcheck ${check.state}`}>
         {check.state === "asking" && <>🤖 Our code counted <b>{check.ours}</b>. Asking Gemini AI (online) for a second count… (about 10 s)</>}
         {check.state === "done" && <>Our code: <b>{check.ours}</b> · 🤖 Gemini AI: <b>{check.gemini}</b> · Final count: <b className="final">{check.final}</b>
-          <span className="muted"> {check.final === check.ours ? "(close, so our count stays)" : "(far apart, so Gemini decides)"} · {check.secs} s of sound sent, not saved</span></>}
+          <span className="muted"> (the higher of the two) · {check.secs} s of sound sent, not saved</span></>}
         {check.state === "none" && <>Final count: <b className="final">{check.ours}</b> <span className="muted">· our own count on this laptop ({check.why})</span></>}
       </section>}
 

@@ -2,9 +2,9 @@
 // Used only for the live test (not the night watch). Nothing is saved.
 const MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest"];
 const ASK = `This is a short recording from a laptop microphone, maybe in a noisy hall.
-Count every COUGH you hear, including small, quiet or weak coughs and throat clearing.
+Count every COUGH you hear, including small or quiet coughs.
 Each separate cough sound counts as 1 (a "khu-khu-khu" is 3 coughs).
-Do NOT count talking, laughing, sneezing, breathing, claps, knocks, music or crowd noise.
+Do NOT count throat clearing, talking, laughing, sneezing, breathing, claps, knocks, music, traffic or crowd noise.
 Reply only with JSON: {"coughs": <number>, "times": [<seconds from start of each cough>]}`;
 
 export const maxDuration = 30;

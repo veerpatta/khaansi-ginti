@@ -143,12 +143,12 @@ export default function Home() {
     const sound = join(chunks.current); chunks.current = [];
     const r = await brain.countCoughs(sound, m.rate);
     setMs(Math.round(performance.now() - t0));
-    // One answer: our counter + Gemini together. If they are far apart (2 or more), Gemini decides.
+    // One answer: our counter + Gemini together. We show the HIGHER count: on real people both mostly miss coughs (23 Dec test).
     let g = null;
     if (gem && navigator.onLine) g = await fetch("/api/listen", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ wav: brain.toWavBase64(sound, m.rate) }), signal: AbortSignal.timeout(15000) })
       .then(x => x.json()).then(j => j.coughs).catch(() => null);
-    r.final = g != null && Math.abs(g - r.coughs) >= 2 ? g : r.coughs;
+    r.final = g != null ? Math.max(g, r.coughs) : r.coughs;
     r.checked = g != null; r.tried = gem;
     r.split = fam.splitOne(r, ownerRef.current);
     setMarked(false); setResult(r);
@@ -329,7 +329,7 @@ export default function Home() {
           <li>The sound is cut into 20 ms slices. Each slice gets a loudness number.</li>
           <li>The normal room level is measured. A sound 6 dB louder starts a burst. A new blast inside a burst = a new cough (khu-khu-khu = 3).</li>
           <li>Each burst goes through 3 rules: not too short (clap), not too long (talking), and the AI ear (Google's YAMNet, runs in this browser) hears it, then our own cough brain (trained on 7,000 real recordings from the internet) must give a cough score of 0.96 or more. The AI ear also listens everywhere, so a quiet cough it is sure about is counted too.</li>
-          <li>Live test only, and only while the box is ticked (it is ticked at first; untick it to keep the sound on this device): the 10-second test sound is sent online and Gemini (Google's AI) also listens to the test sound, and the app combines both into one answer. If the two counts are far apart (2 or more), Gemini decides, because in our tests it heard better in a loud hall. At night no sound is ever sent.</li>
+          <li>Live test only, and only while the box is ticked (it is ticked at first; untick it to keep the sound on this device): the 10-second test sound is sent online and Gemini (Google's AI) also listens to the test sound, and the app combines both into one answer. The app shows the higher of the two counts, because in our tests with real people both counters mostly missed coughs rather than adding extra ones (throat clearing is the exception: our counter often takes it for a cough). At night no sound is ever sent.</li>
           <li>Every hour's count is saved. In the morning you get a chart to show the doctor. The "2 weeks" message needs 14 real nights in a row with cough (the practice night does not count).</li>
           <li><b>Whose cough?</b> One microphone cannot hear where a cough comes from, but it can hear how it sounds. One person teaches the app with 3 coughs, on the same mic. Every cough becomes 12 numbers (MFCC, the maths phones use for voices). Coughs less than 1.2 s apart are one burst and are judged together, like a sentence instead of one word. The app measures how far the burst is from the taught coughs: near = {person}, far = someone else, in between = Not sure. On 17 public cough recordings (bursts of 3): {person}'s own coughs 87% right, 3% wrong, 10% not sure; a stranger was counted as {person} 12% of the time (before: 99%). Public clips are easier than a real room, so use the mic test on the Test tab.</li></ol>
         <p><b>Why?</b> In Rajsamand's marble belt, many workers cough for years and say "bas khaansi hai". A chart of real numbers helps a family decide to go for a free check-up.</p>
