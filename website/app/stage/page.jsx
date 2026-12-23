@@ -93,7 +93,7 @@ export default function Stage() {
       .then(x => x.json()).then(j => j.coughs).catch(() => null);
     const now = countsRef.current, ours2 = now.me + now.other + now.unsure;
     if (g == null) { setCheck({ ours: ours2, state: "none", why: "Gemini did not answer" }); return; }
-    setCheck({ ours: ours2, gemini: g, final: Math.abs(g - ours2) >= 2 ? g : ours2, state: "done", secs: Math.round(rd.n / rd.rate) });
+    setCheck({ ours: ours2, gemini: g, final: Math.max(g, ours2), state: "done", secs: Math.round(rd.n / rd.rate) });
   }
   function give(k, n) { setCounts(x => ({ ...x, [k]: x[k] + n })); }
   function reset() { setCounts(ZERO); setTicker([]); burst.current = null; setCheck(null); }
@@ -132,7 +132,7 @@ export default function Stage() {
       {check && <section className={`gemcheck ${check.state}`}>
         {check.state === "asking" && <>🤖 Our code counted <b>{check.ours}</b>. Asking Gemini AI (online) for a second count… (about 10 s)</>}
         {check.state === "done" && <>Our code: <b>{check.ours}</b> · 🤖 Gemini AI: <b>{check.gemini}</b> · Final count: <b className="final">{check.final}</b>
-          <span className="muted"> {check.final === check.ours ? "(close, so our count stays)" : "(far apart, so Gemini decides)"} · {check.secs} s of sound sent, not saved</span></>}
+          <span className="muted"> (the higher of the two) · {check.secs} s of sound sent, not saved</span></>}
         {check.state === "none" && <>Final count: <b className="final">{check.ours}</b> <span className="muted">· our own count on this laptop ({check.why})</span></>}
       </section>}
 
