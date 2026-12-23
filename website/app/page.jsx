@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import * as brain from "../lib/brain";
 import * as fam from "../lib/family";
 import { EarStatus } from "./ear";
+import * as night_ from "../lib/night";
 
 const SITE = "khaansi-ginti.vercel.app";
 
@@ -19,7 +20,9 @@ async function openMic(onChunk) {
   const node = ctx.createScriptProcessor(4096, 1, 1);
   node.onaudioprocess = (e) => onChunk(new Float32Array(e.inputBuffer.getChannelData(0)));
   src.connect(node); node.connect(ctx.destination);
-  return { rate: ctx.sampleRate, stop: () => { node.disconnect(); src.disconnect(); stream.getTracks().forEach(t => t.stop()); ctx.close(); } };
+  return { rate: ctx.sampleRate, stop: () => { node.disconnect(); src.disconnect(); stream.getTracks().forEach(t => t.stop()); ctx.close(); },
+    live: () => ctx.state !== "closed" && stream.getAudioTracks().some(t => t.readyState === "live"),
+    suspended: () => ctx.state === "suspended", resume: () => ctx.resume().catch(() => {}) };
 }
 function join(chunks) {
   const n = chunks.reduce((a, c) => a + c.length, 0), out = new Float32Array(n);
@@ -125,26 +128,59 @@ export default function Home() {
     window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
   });
 
-  async function startNight() {
-    setError(""); setTonight(0); chunks.current = [];
-    try { wake.current = await navigator.wakeLock?.request("screen"); } catch {}
-    try {
-      let rate = 48000, got = 0;
-      mic.current = await openMic(c => {
-        chunks.current.push(c); got += c.length;
-        if (got >= rate * 10) {                       // every 10 seconds: count, then forget the sound
-          const sound = join(chunks.current); chunks.current = []; got = 0;
-          brain.countCoughs(sound, rate).then(r => {
-            const l = brain.addCoughs(readLog(), new Date(), r.coughs); saveLog(l); setLog({ ...l });
-            const sp = fam.splitByPerson(r, famRef.current); if (sp) setWho({ ...fam.addWho(brain.nightOf(new Date()), sp, famRef.current) });
-            setTonight(t => t + r.coughs);
-          });
-        }
-      });
-      rate = mic.current.rate; setWatching(true);
-    } catch { setError("Microphone not allowed."); }
+  // --- Night watch (23 Dec repair): it must last until morning. ---
+  // Every 5 s we check the mic is still sending sound. If it stopped (screen off, phone locked,
+  // another app took the mic), we try to start it again once. Every gap is saved and shown in the
+  // report, so the chart never pretends we listened when we did not.
+  const nightRef = useRef(null);
+  const [nightNote, setNightNote] = useState(""), [stoppedAt, setStoppedAt] = useState(null), [lastOk, setLastOk] = useState(null);
+  const [gaps, setGaps] = useState({});
+  async function keepAwake() { try { if (!wake.current || wake.current.released) wake.current = await navigator.wakeLock?.request("screen"); } catch {} }
+  async function openNightMic() {
+    const n = nightRef.current;
+    const m = await openMic(c => {
+      n.lastAt = Date.now(); chunks.current.push(c); n.got += c.length;
+      if (n.got >= m.rate * 10) {                    // every 10 seconds: count, then forget the sound
+        const sound = join(chunks.current); chunks.current = []; n.got = 0;
+        brain.countCoughs(sound, m.rate).then(r => {
+          const l = brain.addCoughs(readLog(), new Date(), r.coughs); saveLog(l); setLog({ ...l });
+          const sp = fam.splitByPerson(r, famRef.current); if (sp) setWho({ ...fam.addWho(brain.nightOf(new Date()), sp, famRef.current) });
+          setTonight(t => t + r.coughs);
+        });
+      }
+    });
+    mic.current = m; return m;
   }
-  function stopNight() { mic.current?.stop(); mic.current = null; chunks.current = []; setWatching(false); wake.current?.release?.(); }
+  async function startNight() {
+    setError(""); setTonight(0); setStoppedAt(null); setNightNote(""); chunks.current = [];
+    nightRef.current = { got: 0, lastAt: Date.now(), since: Date.now() }; setGaps({ ...night_.closeStops() });
+    await keepAwake();
+    try {
+      await openNightMic(); setWatching(true); setLastOk(Date.now()); night_.alive(nightRef.current.since);
+      nightRef.current.timer = setInterval(checkNight, 5000);
+    } catch { setError("Microphone not allowed."); nightRef.current = null; }
+  }
+  async function checkNight() {
+    const n = nightRef.current; if (!n || n.busy) return; n.busy = true;
+    try {
+      const m = mic.current; if (m?.suspended()) await m.resume();
+      const now = Date.now(), quiet = now - n.lastAt;
+      if (quiet > night_.GAP_MS) { setGaps({ ...night_.addGap(n.lastAt, now) }); setNightNote(`Not listening from ${night_.hhmm(n.lastAt)} to ${night_.hhmm(now)} (screen off or phone locked?)`); }
+      if (quiet <= night_.GAP_MS && m?.live()) { setLastOk(now); night_.alive(n.since); return; }
+      try { m?.stop(); } catch {}                    // the mic stopped: try once to start it again
+      chunks.current = []; n.got = 0; n.lastAt = Date.now();
+      try { await openNightMic(); await keepAwake(); setLastOk(Date.now()); night_.alive(n.since); }
+      catch { clearInterval(n.timer); setStoppedAt(n.lastAt); setGaps({ ...night_.addStop(n.lastAt) }); setWatching(false); night_.ended(); nightRef.current = null; mic.current = null; }
+    } finally { if (nightRef.current) nightRef.current.busy = false; }
+  }
+  function stopNight() { const n = nightRef.current; if (n) clearInterval(n.timer); nightRef.current = null; mic.current?.stop(); mic.current = null; chunks.current = []; setWatching(false); wake.current?.release?.(); night_.ended(); }
+  useEffect(() => {                                   // screen back on: ask again to keep it awake, check at once
+    const v = () => { if (document.visibilityState === "visible" && nightRef.current) { keepAwake(); checkNight(); } };
+    document.addEventListener("visibilitychange", v);
+    setGaps(night_.readGaps());
+    const lost = night_.lostLastTime(); if (lost) setNightNote(`The last night watch stopped by itself at ${night_.hhmm(lost)} (page closed or phone off). Coughs after that were not counted.`);
+    return () => document.removeEventListener("visibilitychange", v);
+  }, []);
 
   const nights = Object.keys(log).sort().reverse();
   const shown = night && log[night] ? night : nights[0];
@@ -226,10 +262,14 @@ export default function Home() {
       {tab === "night" && <section className="card">
         <h2>Night watch for <input value={person} onChange={e => { setPerson(e.target.value); try { localStorage.setItem("kg_person", e.target.value); } catch {} }} /></h2>
         <p>Keep the phone or laptop near the bed, plugged in, screen on. Every 10 seconds it counts, then throws the sound away. Only the number is kept, in this browser.</p>
+        <p className="note">📱 For a whole night: phone on charge · this page open · screen on (do not press the power button) · do not open other apps.</p>
         <EarStatus ear={ear} retry={retryEar} rulesOnly={rulesOnly} />
         {!watching ? <button className="big" onClick={startNight} disabled={notReady}>▶️ Start night watch</button>
           : <button className="big rec" onClick={stopNight}>⏹ Stop</button>}
         {watching && <p className="count">👂 {tonight} coughs since start</p>}
+        {watching && lastOk && <p className="ear ok">🟢 Listening since {night_.hhmm(nightRef.current?.since)} · last check {night_.hhmm(lastOk)}</p>}
+        {stoppedAt && <p className="ear bad">🔴 Listening stopped at {night_.hhmm(stoppedAt)}. The microphone could not be started again. Tap Start to go on.</p>}
+        {nightNote && <p className="ear wait">⚠️ {nightNote}</p>}
       </section>}
 
       {tab === "report" && <section className="card">
@@ -242,11 +282,12 @@ export default function Home() {
           {who[shown] && <div className="split">{Object.entries(who[shown]).map(([n, c]) => {
             const k = family.findIndex(p => p.name === n);
             return <div key={n} className={k < 0 ? "unsure" : ""} style={k >= 0 ? { background: fam.COLORS[k] } : undefined}><b>{c}</b><span>{n}</span></div>; })}</div>}
+          {gaps[shown]?.length > 0 && <p className="ear wait">⚠️ Not listening this night: {gaps[shown].map(([a, b]) => b ? `${night_.hhmm(a)}–${night_.hhmm(b)}` : `from ${night_.hhmm(a)} (stopped)`).join(", ")}. Coughs in these times were not counted.</p>}
           <pre className="report">{brain.morningReport(log, shown, person)}</pre>
           <button onClick={askAi}>✨ Write it in simple Hindi with AI</button>
           {ai && <div className="ai">{ai.text && <p>{ai.text}</p>}<small>{ai.note}{ai.total ? ` · ${ai.total} ms` : ""}</small></div>}
           <p className="warn">AI can be wrong, please check. Only numbers go to the AI, never sound or names.</p>
-          <button className="ghost" onClick={() => { saveLog({}); setLog({}); fam.clearWho(); setWho({}); }}>Delete all saved nights</button>
+          <button className="ghost" onClick={() => { saveLog({}); setLog({}); fam.clearWho(); setWho({}); night_.clearGaps(); setGaps({}); }}>Delete all saved nights</button>
         </>}
       </section>}
 
