@@ -100,7 +100,7 @@ export default function Stage() {
   const taught = owner.prints.length > 0, notReady = ear === "loading" || ear === "off" || !taught;
   useEffect(() => {
     const k = e => { if (e.target.tagName === "INPUT") return;
-      if (e.key === "r") reset();
+      if (e.key === "r" || e.key === "R") reset();
       if (notReady && !on) return;                     // AI ear not ready or nobody taught: keys wait too
       if (e.code === "Space") { e.preventDefault(); on ? stop() : start(); } };
     window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
