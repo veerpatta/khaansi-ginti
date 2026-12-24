@@ -18,7 +18,7 @@ A school student's project.
 
 | On the app you press / see | Python (my code) | Same thing on the website |
 |---|---|---|
-| 🎤 **Listen for 10 seconds** (live test) | [`count_coughs()`](python/khaansi_brain.py#L312) | [`countCoughs()`](website/lib/brain.js#L162) |
+| 🎤 **Listen for up to 15 seconds** (live test) | [`count_coughs()`](python/khaansi_brain.py#L312) | [`countCoughs()`](website/lib/brain.js#L162) |
 | Step 1 · Clean away fan / cooler hum | [`clean_sound()`](python/khaansi_brain.py#L86) | [`cleanSound()`](website/lib/brain.js#L58) |
 | Step 2-3 · Find each loud burst (khu-khu-khu = 3) | [`find_bursts()`](python/khaansi_brain.py#L127) · [`split_new_blasts()`](python/khaansi_brain.py#L147) | [`findBursts()`](website/lib/brain.js#L111) · [`splitNewBlasts()`](website/lib/brain.js#L101) |
 | Step 4 · Rules + AI ear decide: cough or not? | [`judge_burst()`](python/khaansi_brain.py#L265) · [`ai_cough_score()`](python/khaansi_brain.py#L194) | [`loadAiEar()`](website/lib/brain.js#L125) · [`aiScore()`](website/lib/brain.js#L142) |
@@ -73,7 +73,7 @@ def count_coughs(samples, rate, start_db=START_DB):
 1. **Our own rules** (written in [`khaansi_brain.py`](python/khaansi_brain.py)) find loud bursts and throw away claps (too short) and talking (too long).
 2. A **small AI ear – Google's YAMNet** (open model, 4 MB) runs **on the laptop / phone itself** and gives each burst a “cough score”. No sound leaves the device at night.
 3. **Whose cough?** Each cough becomes 12 numbers (a sound fingerprint, our own code, no AI). The family teaches one person with 3 coughs. Close to that person (distance up to 1.2) = this person; far (1.5 or more) = someone else; in between = **Not sure**, so the app does not guess. The taught cough stays only on that device.
-4. **Online second opinion:** for the 10-second live test, and for each round on the big screen (its newest 40 seconds), the sound is sent to Google Gemini (the box is ticked at first; untick it to keep sound on the device). The app shows the higher of the two counts. With no internet, or if Gemini does not answer, the app shows its own count. The Hindi report is also written by Gemini, and [`answer_is_safe()`](python/khaansi_brain.py#L489) blocks any answer that names a disease.
+4. **Online second opinion:** for the short live test (up to 15 seconds), and for each round on the big screen (its newest 40 seconds), the sound is sent to Google Gemini (the box is ticked at first; untick it to keep sound on the device). The app shows the higher of the two counts. With no internet, or if Gemini does not answer, the app shows its own count. The Hindi report is also written by Gemini, and [`answer_is_safe()`](python/khaansi_brain.py#L489) blocks any answer that names a disease.
 
 ## Safe and responsible
 
