@@ -10,14 +10,15 @@ Reply only with JSON: {"coughs": <number>, "times": [<seconds from start of each
 export const maxDuration = 30;
 export async function POST(req) {
   const t0 = Date.now();
-  const key = process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_FREE;
-  if (!key) return Response.json({ coughs: null, why: "no key" });
+  // Paid key first, then the free key: if one is refused (no credit, limit reached), the other gets a turn.
+  const keys = [process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_FREE].filter(Boolean);
+  if (!keys.length) return Response.json({ coughs: null, why: "no key" });
   const body = await req.json();
   const wav = String(body.wav || "");
   if (!wav || wav.length > 2_000_000) return Response.json({ coughs: null, why: "sound missing or longer than 45 s" });
   const order = MODELS.includes(body.model) ? [body.model, ...MODELS.filter(m => m !== body.model)] : MODELS;
   let why = "";
-  for (const model of order) {
+  for (const key of keys) for (const model of order) {
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },

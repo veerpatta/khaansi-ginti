@@ -282,7 +282,7 @@ export default function Home() {
             <details><summary className="muted">See each sound</summary>
               <ol className="events">{result.events.map((e, i) =>
                 <li key={i}>{e.isCough ? "🟠" : "⚪"} at {e.at}s · {e.length}s long · cough score {e.score} → <b>{e.reason}</b></li>)}</ol></details>
-            <p className="muted">Counted in {ms} ms.{result.checked ? " The test sound was also sent to Gemini AI (Google) for a second count, and is not saved by this app." : result.tried ? " Gemini AI did not answer (no internet?), so this is our own count, made on this device." : " No sound was sent anywhere."}</p></>}
+            <p className="muted">Counted in {ms} ms.{result.checked ? " The test sound was also sent to Gemini AI (Google) for a second count, and is not saved by this app." : result.tried ? " Gemini AI did not answer (no internet, or its credit or limit ran out), so this is our own count, made on this device." : " No sound was sent anywhere."}</p></>}
         </div>
       </section>}
 
