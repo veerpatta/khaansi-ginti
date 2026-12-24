@@ -6,7 +6,7 @@ One person teaches the app with 3 coughs, on the same mic. Each cough becomes 12
 burst and are judged together. Then only three answers:
     distance up to 1.2  -> this person
     distance 1.5 or more -> someone else
-    in between           -> Not sure  (we never guess)
+    in between           -> Not sure  (too close to tell)
 Only the 12 numbers are saved, in data/owner.json. Never any sound.
 """
 import json

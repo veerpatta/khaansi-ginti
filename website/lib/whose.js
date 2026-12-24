@@ -2,7 +2,7 @@
 // Every person's cough has its own sound: deep or high, rough or smooth.
 // We turn each cough into 12 numbers (its "fingerprint"), the same maths phones use for voices (MFCC).
 // 23 Dec: ONE person teaches the app (at home, on the same mic). Every new cough gets one of only
-// three answers: this person, someone else, or Not sure. We never guess between two names.
+// three answers: this person, someone else, or Not sure. In between, it says Not sure (too close to tell). It can still be wrong.
 // Sound is used only for these numbers and then thrown away.
 import { RATE } from "./brain.js";
 

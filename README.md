@@ -72,7 +72,7 @@ def count_coughs(samples, rate, start_db=START_DB):
 
 1. **Our own rules** (written in [`khaansi_brain.py`](python/khaansi_brain.py)) find loud bursts and throw away claps (too short) and talking (too long).
 2. A **small AI ear – Google's YAMNet** (open model, 4 MB) runs **on the laptop / phone itself** and gives each burst a “cough score”. No sound leaves the device at night.
-3. **Whose cough?** Each cough becomes 12 numbers (a sound fingerprint, our own code, no AI). The family teaches one person with 3 coughs. Close to that person (distance up to 1.2) = this person; far (1.5 or more) = someone else; in between = **Not sure**, so the app does not guess. The taught cough stays only on that device.
+3. **Whose cough?** Each cough becomes 12 numbers (a sound fingerprint, our own code, no AI). The family teaches one person with 3 coughs. Close to that person (distance up to 1.2) = this person; far (1.5 or more) = someone else; in between = **Not sure**: too close to tell. It can still mix up two people, so test it with the mic test. The taught cough stays only on that device.
 4. **Online second opinion:** for the short live test (up to 15 seconds), and for each round on the big screen (its newest 40 seconds), the sound is sent to Google Gemini (the box is ticked at first; untick it to keep sound on the device). The app shows the higher of the two counts. With no internet, or if Gemini does not answer, the app shows its own count. The Hindi report is also written by Gemini, and [`answer_is_safe()`](python/khaansi_brain.py#L489) blocks any answer that names a disease.
 
 ## Safe and responsible
