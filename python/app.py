@@ -98,7 +98,7 @@ with tab_test:
         except Exception as e:
             t2.error(f"Could not use the microphone: {e}")
     st.caption("Every cough gets one of three answers: this person, someone else, or Not sure. "
-               "Coughs less than 1.2 s apart are judged together. It never guesses.")
+               "Coughs less than 1.2 s apart are judged together. Too close to tell = Not sure. It can still mix up two people.")
     left, right = st.columns([1, 1.3])
     with left:
         st.subheader("Cough 3 times, clap once")

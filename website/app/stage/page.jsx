@@ -126,7 +126,7 @@ export default function Stage() {
       <section className="beds b3">
         {box("me", name, counts.me === 1 ? "cough" : "coughs", "#0b6e6e")}
         {box("other", "Someone else", counts.other === 1 ? "cough" : "coughs", "#c2410c")}
-        {box("unsure", "Not sure", "it does not guess", "#6b7785")}
+        {box("unsure", "Not sure", "too close to tell", "#6b7785")}
       </section>
 
       {check && <section className={`gemcheck ${check.state}`}>

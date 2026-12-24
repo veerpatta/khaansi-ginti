@@ -250,7 +250,7 @@ export default function Home() {
         </div>
         {note && <p className="note">{note}</p>}
         <p className="note">💾 The taught cough is saved only in this browser. Teach on the same device and mic you will use, in the same window (on a laptop: the same browser window, not a private window).</p>
-        <p className="muted">Teach once, on the phone or mic you will use. The app turns each cough into 12 numbers. A new cough gets one of three answers: <b>{owner.name || "this person"}</b>, <b>someone else</b>, or <b>Not sure</b>. It never guesses when it is not sure.</p>
+        <p className="muted">Teach once, on the phone or mic you will use. The app turns each cough into 12 numbers. A new cough gets one of three answers: <b>{owner.name || "this person"}</b>, <b>someone else</b>, or <b>Not sure</b>. When the cough is too close to tell, it says Not sure. It can still mix up two people, so do the mic test below.</p>
       </section>}
 
       {tab === "test" && <section className="grid">

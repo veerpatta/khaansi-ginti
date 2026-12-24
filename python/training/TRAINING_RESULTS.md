@@ -56,7 +56,7 @@ They need the datasets downloaded (about 3 GB), so they are here to show how it 
 
 Each cough becomes 12 numbers (MFCC 1-12 averaged over the loud part; number 0, plain loudness, is left out).
 A person teaches the app with 3 coughs; a new cough goes to the nearest person's average.
-If nearest / second nearest is above 0.85, the app says **Not sure** instead of guessing.
+If nearest / second nearest is above 0.85, the app says **Not sure** (too close to tell). It can still mix up two people.
 
 Test data: ESC-50 "coughing" clips (CC BY-NC 3.0, https://github.com/karolpiczak/ESC-50), 17 clips with 4+ coughs,
 each clip treated as one person. 3 coughs taught, the rest tested, 2,000 random groups each.
