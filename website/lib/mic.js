@@ -36,7 +36,7 @@ export async function openBeds(mode, ids, onChunk) {
   merger.connect(node); node.connect(mute); mute.connect(ctx.destination);
   if (ctx.state === "suspended") await ctx.resume();
   const tracks = streams.flatMap(s => s.getAudioTracks());
-  return { rate: ctx.sampleRate, beds, channels: tracks.map(t => t.getSettings?.().channelCount || 1),
+  return { rate: ctx.sampleRate, beds, label: tracks[0]?.label, channels: tracks.map(t => t.getSettings?.().channelCount || 1),
     stop: () => { node.disconnect(); merger.disconnect(); streams.forEach(s => s.getTracks().forEach(t => t.stop())); ctx.close(); } };
 }
 
