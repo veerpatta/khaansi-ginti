@@ -9,6 +9,7 @@ import * as stageBrain from "../../lib/stage";
 import { decide, BURST_GAP, BURST_MAX } from "../../lib/whose";
 import { readOwner } from "../../lib/family";
 import { EarStatus } from "../ear";
+import { Lungs, Spinner, MicName, useMicName, useOnline, useSeconds, micTrouble } from "../ui";
 const { listenWindow, WINDOW_SECONDS, STEP_SECONDS } = stageBrain;
 
 const NICE = r => r.startsWith("Too short") ? "👏 clap or knock" : r.startsWith("Too long") ? "🗣️ talking" : "🔊 a sound, not a cough";
@@ -21,7 +22,12 @@ export default function Stage() {
   const [flash, setFlash] = useState({});
   const [level, setLevel] = useState(0);
   const [ticker, setTicker] = useState([]);
-  const [on, setOn] = useState(false);
+  const [phase, setPhase] = useState("idle");  // idle, starting, listening, finishing (the last seconds)
+  const on = phase === "listening", phaseRef = useRef("idle"), run = useRef(0);
+  function go(p) { phaseRef.current = p; setPhase(p); }
+  const [micName, setMicName] = useMicName();
+  const online = useOnline();
+  const seconds = useSeconds(on);
   const [ear, setEar] = useState("loading");
   const [error, setError] = useState("");
   const [, tick] = useState(0);
@@ -41,6 +47,8 @@ export default function Stage() {
   }, []);
 
   async function start() {
+    if (phaseRef.current !== "idle") return false;
+    go("starting"); run.current++;                 // a late Gemini answer from the last round is now ignored
     setError(""); setCheck(null); buf.current = { chunks: [], got: 0, used: 0, rate: 48000 }; counted.current = []; round.current = { chunks: [], n: 0, rate: 48000 };
     try {
       const m = await openOne(chunk => {
@@ -50,19 +58,19 @@ export default function Stage() {
         let p = 0; for (const v of chunk) p += v * v; setLevel(Math.min(1, Math.sqrt(p / chunk.length) * 8));
         if (!busy.current && b.got - b.used >= m.rate * STEP_SECONDS) think(m.rate);
       });
-      buf.current.rate = m.rate; round.current.rate = m.rate; live.current = m; setOn(true); return true;
-    } catch (e) { setError("Could not open the microphone. Check it is plugged in and allowed (🔒 next to the address). " + (e?.name || "")); return false; }
+      buf.current.rate = m.rate; round.current.rate = m.rate; live.current = m; setMicName(m.label); go("listening"); return true;
+    } catch (e) { setError(micTrouble(e)); go("idle"); return false; }
   }
 
   async function think(rate, isLast = false) {
     busy.current = true;
+    try {
     const b = buf.current, fresh = (b.got - b.used) / rate;
     const keep = Math.floor(rate * Math.min(10, Math.max(WINDOW_SECONDS, fresh + 1.5)));   // slow laptop? look further back
     const n = b.chunks.reduce((a, c) => a + c.length, 0), all = new Float32Array(n); let o = 0; for (const c of b.chunks) { all.set(c, o); o += c.length; }
     const from = Math.max(0, n - keep), win = all.slice(from), startSec = (b.got - (n - from)) / rate;
     let have = n; while (b.chunks.length && have - b.chunks[0].length >= rate * 10) { have -= b.chunks[0].length; b.chunks.shift(); }   // forget old sound
     b.used = b.got;
-    try {
       const r = await listenWindow(win, rate, startSec, counted.current, isLast);
       for (const c of r.coughs) {
         // A burst (coughs less than 1.2 s apart) is judged together: take its coughs back, decide again.
@@ -78,31 +86,35 @@ export default function Stage() {
   }
 
   async function stop() {
-    const m = live.current; live.current = null; m?.stop(); setOn(false); setLevel(0);
+    const m = live.current; if (!m) return; live.current = null; m.stop(); setLevel(0);
+    const id = ++run.current; go("finishing"); setCheck({ state: "finishing" });
     // Second count by Gemini (online AI) on the whole round. Our own count stays if it cannot answer.
     while (busy.current) await new Promise(r => setTimeout(r, 50));                 // let the last window finish
-    if (buf.current.got) await think(buf.current.rate, true);                       // then look at the newest seconds too: a cough just before Stop counts
+    if (buf.current.got) try { await think(buf.current.rate, true); } catch {}       // the newest seconds too: a cough just before Stop counts. A failure keeps the count so far
     await new Promise(r => setTimeout(r, 100));                                     // let the screen take the new numbers
     const c = countsRef.current, ours = c.me + c.other + c.unsure, rd = round.current;
-    if (!gem || !rd.n) { setCheck(null); return; }
+    go("idle");                                        // a new round may start while Gemini is still listening
+    if (run.current !== id) return;
+    if (!gem || !rd.n) { setCheck({ ours, state: "none", why: "the Gemini box is unticked" }); return; }
     if (!navigator.onLine) { setCheck({ ours, state: "none", why: "no internet" }); return; }
     setCheck({ ours, state: "asking" });
     const all = new Float32Array(rd.n); let o = 0; for (const ch of rd.chunks) { all.set(ch, o); o += ch.length; }
     const g = await fetch("/api/listen", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ wav: brain.toWavBase64(all, rd.rate) }), signal: AbortSignal.timeout(20000) })
       .then(x => x.json()).then(j => j.coughs).catch(() => null);
+    if (run.current !== id) return;                    // counts were cleared or a new round started
     const now = countsRef.current, ours2 = now.me + now.other + now.unsure;
     if (g == null) { setCheck({ ours: ours2, state: "none", why: "Gemini did not answer" }); return; }
     setCheck({ ours: ours2, gemini: g, final: Math.max(g, ours2), state: "done", secs: Math.round(rd.n / rd.rate) });
   }
   function give(k, n) { setCounts(x => ({ ...x, [k]: x[k] + n })); }
-  function reset() { setCounts(ZERO); setTicker([]); burst.current = null; setCheck(null); }
+  function reset() { if (phaseRef.current === "finishing") return; run.current++; setCounts(ZERO); setTicker([]); burst.current = null; setCheck(null); }
   const taught = owner.prints.length > 0, notReady = ear === "loading" || ear === "off" || !taught;
   useEffect(() => {
     const k = e => { if (e.target.tagName === "INPUT") return;
       if (e.key === "r" || e.key === "R") reset();
       if (notReady && !on) return;                     // AI ear not ready or nobody taught: keys wait too
-      if (e.code === "Space") { e.preventDefault(); on ? stop() : start(); } };
+      if (e.code === "Space") { e.preventDefault(); if (!e.repeat) on ? stop() : start(); } };
     window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
   });
   function retryEar() { setEar("loading"); brain.setRulesOnly(false); brain.loadAiEar().then(e => setEar(e ? "on" : "off")); }
@@ -112,13 +124,13 @@ export default function Stage() {
   const box = (k, title, unit, color) => (
     <div className={`bed ${k === "unsure" ? "unsurebed" : ""} ${now - (flash[k] || 0) < 1200 ? "hit" : ""}`} style={{ borderColor: now - (flash[k] || 0) < 1200 ? color : undefined }}>
       <div className="bedname" style={{ color }}>{title}</div>
-      <div className="bigcount" style={{ color }}>{counts[k]}</div>
+      <div className="bigcount pop" key={counts[k]} style={{ color }}>{counts[k]}</div>
       <div className="unit">{unit}</div>
     </div>);
   return (
     <main className="stage">
       <header className="top">
-        <div><h1>🫁 Khaansi Ginti · Big screen</h1><p>One microphone. Is it {name}'s cough, someone else's, or not sure?</p></div>
+        <div><h1><Lungs />Khaansi Ginti · Big screen</h1><p>One microphone. Is it {name}'s cough, someone else's, or not sure?</p></div>
         <img src="/vpps-logo.png" alt="Veer Patta school logo" className="logo" />
       </header>
       {!taught && <p className="ear bad">🔴 Nobody is taught in this browser yet. Open <a href="/">the app</a> in this same window, teach {name}'s cough with this mic, then come back.</p>}
@@ -129,24 +141,31 @@ export default function Stage() {
         {box("unsure", "Not sure", "too close to tell", "#6b7785")}
       </section>
 
-      {check && <section className={`gemcheck ${check.state}`}>
-        {check.state === "asking" && <>🤖 Our code counted <b>{check.ours}</b>. Asking Gemini AI (online) for a second count… (about 10 s)</>}
-        {check.state === "done" && <>Our code: <b>{check.ours}</b> · 🤖 Gemini AI: <b>{check.gemini}</b> · Final count: <b className="final">{check.final}</b>
-          <span className="muted"> (the higher of the two) · {check.secs} s of sound sent, not saved</span></>}
-        {check.state === "none" && <>Final count: <b className="final">{check.ours}</b> <span className="muted">· our own count on this laptop ({check.why})</span></>}
-      </section>}
+      <section className={`gemcheck ${check ? check.state : on ? "live" : "idle"}`} role="status" aria-live="polite">
+        {!check && !on && <div className="line">{phase === "starting" ? <><Spinner /> Opening the microphone…</> : <span>Press <b>SPACE</b> to start listening.</span>}</div>}
+        {!check && on && <>
+          <div className="line"><span className="reddot" /><b>Listening…</b> <span className="clock">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</span></div>
+          <div className="meter tall"><div style={{ width: `${level * 100}%` }} /></div></>}
+        {check?.state === "finishing" && <><div className="line"><Spinner /> Counting the last seconds…</div><div className="slide"><i /></div></>}
+        {check?.state === "asking" && <><div className="line"><Spinner /><span>Our code counted <b>{check.ours}</b>. Asking Gemini AI (online) for a second count…</span></div><div className="slide"><i /></div></>}
+        {check?.state === "done" && <div className="line reveal">Final count: <b className="final">{check.final}</b>
+          <span className="how2">Our code: <b>{check.ours}</b> · 🤖 Gemini AI: <b>{check.gemini}</b><br /><span className="muted">the higher of the two · {check.secs} s of sound sent, not saved</span></span></div>}
+        {check?.state === "none" && <div className="line reveal">Final count: <b className="final">{check.ours}</b> <span className="how2 muted">our own count on this laptop<br />({check.why})</span></div>}
+      </section>
 
       <section className="ticker">
         {ticker.length ? ticker.map((x, i) => <span key={i}>{x} · <b>not counted</b></span>) : <span className="muted">Talk, clap or laugh: it shows here and is NOT counted.</span>}
       </section>
 
       <section className="card stagebar">
-        <div className="meter"><div style={{ width: `${level * 100}%` }} /></div>
-        <EarStatus ear={ear} retry={retryEar} rulesOnly={rulesOnly} />
-        {!on ? <button className="big" onClick={start} disabled={notReady}>{ear === "loading" ? "🧠 Getting ready…" : "▶️ Start listening (SPACE)"}</button>
-          : <button className="big rec" onClick={stop}>⏹ Stop (SPACE)</button>}
-        <button className="ghost" onClick={reset}>Counts to 0 (R)</button>
-        {error && <p className="err">{error}</p>}
+        <div className="controls">
+          {!on ? <button className="big" onClick={start} disabled={notReady || phase !== "idle"}>{ear === "loading" ? <><Spinner /> Getting ready…</> : "▶️ Start listening (SPACE)"}</button>
+            : <button className="big rec" onClick={stop}>⏹ Stop (SPACE)</button>}
+          <button className="ghost" onClick={reset}>Counts to 0 (R)</button>
+          <div className="status"><EarStatus ear={ear} retry={retryEar} rulesOnly={rulesOnly} /><MicName name={micName} /></div>
+        </div>
+        {!online && <p className="offline">📡 No internet. Coughs are still counted on this laptop.</p>}
+        {error && <p className="err" role="alert">{error}</p>}
         <p className="muted">Keys: SPACE start/stop · R counts to 0. The taught cough lives only in this browser: teach on this laptop, in this window, with this mic (switch off noise-cancel on a wireless mic). Sound is never saved: only 12 numbers per cough. When you press Stop, the round's sound (up to 40 s) is also sent to Gemini AI online for a second count.</p>
         <label className="muted"><input type="checkbox" style={{ width: "auto", marginRight: 6 }} checked={gem} onChange={e => { setGem(e.target.checked); try { localStorage.setItem("kg_gem2", e.target.checked ? "on" : "off"); } catch {} }} /> 🤖 Gemini second count after each round (untick to keep all sound on this laptop)</label>
         <p><a href="/">📱 The app</a> · <a href="/card">🖨️ Print the judges' QR card</a></p>
