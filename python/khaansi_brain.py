@@ -1,5 +1,5 @@
 """
-khaansi_brain.py  -  the BRAIN of Khaansi Ginti (Cough Counter)   - version 4 (14 Dec, trained cough brain)
+khaansi_brain.py  -  the BRAIN of Khaansi Ginti (Cough Counter)   - version 5 (30 Dec, retrained cough brain)
 Made by Crystal Pamecha, Class 8, Shri Veer Patta Sr. Sec. School, Amet.
 
 The brain has no buttons. It only thinks, in 5 steps:
@@ -10,11 +10,12 @@ The brain has no buttons. It only thinks, in 5 steps:
   4. JUDGE   - rules throw away clicks/claps (too short) and talking (too long).
                Then a small AI ear (Google's YAMNet, 4 MB, runs on THIS laptop, no
                internet) hears the sound, and OUR OWN small "cough brain" (trained on
-               7,000 real recordings from the internet, see learned_cough_ear.json)
-               turns what it hears into a "cough score". High score = cough.
-               The AI ear also catches QUIET coughs that were too soft to make a burst.
-  (Optional) GEMINI - only for the 10-second live test, only if you allow it:
-               Gemini also listens, and final_count() joins both into ONE answer.
+               single sounds cut from about 1,200 real recordings from the internet,
+               see learned_cough_ear.json) turns what it hears into a "cough score".
+               Each sound is made equally loud first, so a soft cough is heard like a loud one.
+  (Optional) GEMINI - only for the live test, only if you allow it: Gemini also
+               listens. If it hears more coughs than we counted, a sound we were unsure
+               about can be turned into a cough. It cannot add one out of nothing.
   5. REMEMBER - how many coughs in each hour of the night, and write the morning report
 
 Our promise: this app only COUNTS coughs. It never names a disease.
@@ -41,9 +42,14 @@ PEAK_DB = 8                 # the burst's loudest slice must be 8 dB above the r
 NEW_BLAST_DB = 10           # a dip of 10 dB and a jump back up = a NEW cough
 SHORTEST_COUGH = 0.06       # rule 1: loud part shorter than this = clap, knock, click
 LONGEST_COUGH = 1.2         # rule 2: longer than this without a new blast = talking, music
-AI_SAYS_COUGH = 0.96         # rule 3 (v5): our trained cough brain says 0.96+ (around the cough) = cough
-AI_SAYS_COUGH_ALONE = 0.96   # ...or 0.96+ when it hears ONLY this one burst
-QUIET_COUGH_DB = 4          # quiet cough: cough score 0.96+ and only 4 dB above the room
+AI_SAYS_COUGH = 0.70        # rule 3 (v5): our cough brain's score 0.70+ = cough
+AI_SAYS_COUGH_IN_TALK = 0.93  # it must be much surer when the AI ear hears no cough in talking or a short bang
+AI_SAYS_COUGH_CLEANED = 0.93  # second listen, room sound removed: coughs in a noisy hall
+TALKING = 0.25              # the AI ear's "Speech" score from here up = someone is talking
+NO_COUGH = 0.005            # ...and its own "Cough" score below this = it hears no cough at all
+CLAP_LENGTH = 0.18          # a sound this short with no cough in it may be a clap
+SAME_COUGH_GAP = 0.25       # two "coughs" starting this close are one cough
+MAYBE_COUGH = 0.05          # "not sure" sounds Gemini may confirm
 
 MODEL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "yamnet.tflite")
 MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/audio_classifier/"
@@ -191,58 +197,48 @@ def load_ai_ear():
     return _ear or None
 
 
-def ai_cough_score(sound):
-    """Give ~1 second of 16 kHz sound to YAMNet.
-    Returns the cough score (0 = no, 1 = surely)."""
+def ai_scores(sound):
+    """Give ~1 second of 16 kHz sound to YAMNet. Returns its 521 sound scores."""
     ear = load_ai_ear()
-    if ear is None:
-        return None
     clip = np.zeros(15600, dtype=np.float32)          # YAMNet listens to 0.975 s at a time
     part = np.asarray(sound[:15600], dtype=np.float32)
     clip[:len(part)] = part
     ear.set_tensor(ear.get_input_details()[0]["index"], clip)
     ear.invoke()
-    scores = ear.get_tensor(ear.get_output_details()[0]["index"])[0]
+    return ear.get_tensor(ear.get_output_details()[0]["index"])[0].astype(float)
+
+
+def cough_score(raw, peak_sample, snr, loud_part, length):
+    """Our own small cough brain. It reads the 521 scores for the 1 second around the
+    loudest moment, plus how strong and how long the burst is.
+    Returns (cough score 0..1, the AI ear's speech score, its cough score)."""
+    clip = np.zeros(15600)
+    first = peak_sample - 7800
+    a, b = max(0, first), min(len(raw), first + 15600)
+    clip[a - first:b - first] = raw[a:b]
+    clip *= 0.5 / max(1e-9, float(np.abs(clip).max()))          # make it equally loud
+    scores = ai_scores(clip)
     brain = load_cough_brain()
-    if brain is None:                                  # old way: 42 = Cough, 43 = Throat clearing
-        return float(scores[42] + scores[43])
-    # NEW (v4): our own small brain, trained on 2,800 real recordings from the internet.
-    # It looks at 20 of the 521 sounds the AI ear knows. Cough, throat clearing, sniff push
-    # the score UP; snoring, baby crying, water, traffic push it DOWN.
-    total = brain["bias"]
-    for name, weight in brain["weights"].items():
-        total += weight * np.log(scores[SOUND_NAMES.index(name)] + 0.001)
-    return float(1 / (1 + np.exp(-total)))             # turn the total into 0 ... 1
+    if brain is None:                                  # no trained file: 42 = Cough, 43 = Throat clearing
+        return float(scores[42] + scores[43]), float(scores[0]), float(scores[42])
+    total = (brain["bias"] + brain["snr"] * snr + brain["loud"] * loud_part + brain["len"] * length
+             + float(np.dot(brain["w"], np.log(scores + 0.001))))
+    return float(1 / (1 + np.exp(-total))), float(scores[0]), float(scores[42])
 
 
 _cough_brain = None
-SOUND_NAMES = []
 
 
 def load_cough_brain():
-    """Load learned_cough_ear.json (our trained weights) and the AI ear's 521 sound names."""
-    global _cough_brain, SOUND_NAMES
+    """Load learned_cough_ear.json (our trained weights)."""
+    global _cough_brain
     if _cough_brain is None:
         try:
-            import zipfile
-            with zipfile.ZipFile(MODEL_FILE) as model_zip:      # the names are packed inside the model file
-                SOUND_NAMES = model_zip.read("yamnet_label_list.txt").decode().splitlines()
             with open(LEARNED_FILE) as f:
                 _cough_brain = json.load(f)
         except Exception:
-            _cough_brain = False                               # no trained file: use the old way
+            _cough_brain = False                       # no trained file: use the old way
     return _cough_brain or None
-
-
-def ai_score_timeline(sound):
-    """Slide the AI ear along the whole sound, one look every 0.24 s.
-    Returns a list of (centre time in seconds, cough score)."""
-    if load_ai_ear() is None:
-        return []
-    padded = np.concatenate([np.zeros(7800), sound, np.zeros(7800)])
-    hop = int(RATE * 0.24)
-    return [(i / RATE, ai_cough_score(padded[i:i + 15600]))
-            for i in range(0, max(1, len(padded) - 15600 + 1), hop)]
 
 
 # ---------------------------------------------------------------
@@ -262,75 +258,55 @@ def rules_only_check(sound, start, end, loudest_at):
     return True, "Cough (rules)"
 
 
-def judge_burst(sound, loudness, room, start, end, timeline):
-    """Rules 1 and 2, then the AI ear. Returns (is_cough, reason, score)."""
+def judge_burst(sound, raw, loudness, room, start, end):
+    """Rules 1 and 2, then the AI ear and our cough brain.
+    Returns (is_cough, reason, score, extra numbers)."""
     part = loudness[start:end + 1]
     loud_part = (part > part.max() - 10).sum() * SLICE_SECONDS
     length = (end - start + 1) * SLICE_SECONDS
     if loud_part < SHORTEST_COUGH:
-        return False, "Too short (clap or knock)", 0.0
+        return False, "Too short (clap or knock)", 0.0, {}
     if length > LONGEST_COUGH:
-        return False, "Too long (talking or music)", 0.0
-    peak_time = (start + int(np.argmax(part))) * SLICE_SECONDS
+        return False, "Too long (talking or music)", 0.0, {}
     if load_ai_ear() is None:
         ok, why = rules_only_check(sound, start, end, int(np.argmax(part)) / len(part))
-        return ok, why, 0.0
-    # the AI looks around the cough (with the sound before and after it) ...
-    around = max([s for t, s in timeline if abs(t - peak_time) <= 0.3] or [0.0])
-    # ... and at the burst alone (0.15 s extra on each side)
-    a = int(max(0, start * SLICE_SECONDS - 0.15) * RATE)
-    b = int(min(len(sound), ((end + 1) * SLICE_SECONDS + 0.15) * RATE))
-    alone = ai_cough_score(sound[a:b])
-    score = max(around, alone)
-    if around >= AI_SAYS_COUGH or alone >= AI_SAYS_COUGH_ALONE:
-        return True, "Cough", score
-    return False, "AI: not a cough", score
-
-
-def find_quiet_coughs(loudness, room, timeline, events):
-    """The AI ear listens everywhere. If it is sure (score 0.96+) about a spot where
-    we have NOT counted a cough, and there is at least a small sound there
-    (4 dB above the room), it is a quiet cough."""
-    counted = [e["at"] for e in events if e["is_cough"]]
-    quiet = []
-    for k, (t, score) in enumerate(timeline):
-        before = timeline[k - 1][1] if k > 0 else 0
-        after = timeline[k + 1][1] if k + 1 < len(timeline) else 0
-        if score < AI_SAYS_COUGH or score < before or score <= after:
-            continue                                   # not the top of an AI "hill"
-        if any(abs(t - c) < 0.6 for c in counted):
-            continue                                   # already counted this cough
-        a, b = int(max(0, t - 0.4) / SLICE_SECONDS), int((t + 0.4) / SLICE_SECONDS)
-        if len(loudness[a:b]) == 0 or loudness[a:b].max() < room + QUIET_COUGH_DB:
-            continue                                   # no sound there at all
-        quiet.append({"at": round(t, 2), "length": 0.3, "score": round(score, 2),
-                      "is_cough": True, "reason": "Quiet cough (AI ear)"})
-        counted.append(t)
-    return quiet
+        return ok, why, 0.0, {}
+    peak_sample = (start + int(np.argmax(part))) * int(RATE * SLICE_SECONDS)
+    score, speech, cough = cough_score(raw, peak_sample, float(part.max()) - room, loud_part, length)
+    clap_like = cough < NO_COUGH and (speech >= TALKING or length <= CLAP_LENGTH + 0.001)
+    ok = score >= (AI_SAYS_COUGH_IN_TALK if clap_like else AI_SAYS_COUGH)
+    if not ok:      # noisy room? listen again with the room sound removed, and only trust a very sure answer
+        again = cough_score(sound, peak_sample, float(part.max()) - room, loud_part, length)[0]
+        if again >= AI_SAYS_COUGH_CLEANED:
+            ok, score = True, again
+    return ok, "Cough" if ok else "AI: not a cough", score, {"speech": round(speech, 3), "cough": round(cough, 3)}
 
 
 def count_coughs(samples, rate, start_db=START_DB):
     """The main job: clean, slice, find bursts, judge each one."""
-    sound = clean_sound(to_16k(np.asarray(samples, dtype=float), rate))
+    raw = to_16k(np.asarray(samples, dtype=float), rate)
+    sound = clean_sound(raw)
     loudness = slice_sound(sound)
     if len(loudness) == 0:
         return {"coughs": 0, "events": [], "loudness": [], "line": 0, "room": 0, "ai": False}
     room = room_level(loudness)
-    timeline = ai_score_timeline(sound)
     events = []
     for start, end in find_bursts(loudness, room, start_db):
         if loudness[start:end + 1].max() < room + PEAK_DB:     # just touched the line
             continue
-        is_cough, reason, score = judge_burst(sound, loudness, room, start, end, timeline)
+        is_cough, reason, score, extra = judge_burst(sound, raw, loudness, room, start, end)
+        before = next((e for e in reversed(events) if e["is_cough"]), None)
+        if is_cough and before and start * SLICE_SECONDS - before["at"] < SAME_COUGH_GAP:
+            before["length"] = round((end + 1) * SLICE_SECONDS - before["at"], 2)   # same cough in two pieces
+            continue
         events.append({
             "at": round(start * SLICE_SECONDS, 2),      # seconds from start
             "length": round((end - start + 1) * SLICE_SECONDS, 2),
             "score": round(score, 2),
             "is_cough": is_cough,
             "reason": reason,
+            **extra,
         })
-    events += find_quiet_coughs(loudness, room, timeline, events)
-    events.sort(key=lambda e: e["at"])
     return {
         "coughs": sum(1 for e in events if e["is_cough"]),
         "events": events,
@@ -552,7 +528,7 @@ def gemini_count(samples, rate, api_key):
     body = {"contents": [{"parts": [{"inlineData": {"mimeType": "audio/wav", "data": wav}},
                                     {"text": GEMINI_ASK}]}],
             "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}
-    for model in ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest"]:
+    for model in ["gemini-flash-lite-latest", "gemini-flash-latest"]:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         try:
             r = requests.post(url, headers={"x-goog-api-key": api_key}, json=body, timeout=15)
@@ -564,17 +540,28 @@ def gemini_count(samples, rate, api_key):
     return None, "Gemini did not answer (no internet?). Using our own count."
 
 
+def second_opinion(events, gemini):
+    """Gemini heard more coughs than we did? Our best "not sure" sounds become coughs,
+    at most as many as Gemini heard. It never takes a cough away."""
+    extra = gemini - sum(1 for e in events if e["is_cough"])
+    if extra > 0:
+        maybe = [e for e in events if not e["is_cough"] and e["reason"] == "AI: not a cough"
+                 and e["score"] >= MAYBE_COUGH]
+        for e in sorted(maybe, key=lambda e: -e["score"])[:extra]:
+            e["is_cough"], e["reason"] = True, "Cough (Gemini heard it too)"
+    return sum(1 for e in events if e["is_cough"])
+
+
 def final_count(samples, rate, start_db=START_DB, api_key=""):
-    """ONE answer for the live test. Our counter always counts.
-    If Gemini is on, we show the HIGHER of the two counts: on 45 recordings of real
-    people (23 Dec) both counters mostly MISSED coughs rather than adding extra ones."""
+    """ONE answer for the live test: our count, one mark for every cough.
+    If Gemini is on, it can confirm a sound we were unsure about (see second_opinion)."""
     result = count_coughs(samples, rate, start_db)
-    result["final"], result["checked"] = result["coughs"], False
+    result["final"], result["checked"], result["gemini"] = result["coughs"], False, None
     if api_key:
         g, _note = gemini_count(samples, rate, api_key)
         if g is not None:
-            result["checked"] = True
-            result["final"] = max(g, result["coughs"])
+            result["coughs"] = result["final"] = second_opinion(result["events"], g)
+            result["checked"], result["gemini"] = True, g
     return result
 
 
