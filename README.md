@@ -18,21 +18,21 @@ A school student's project.
 
 | On the app you press / see | Python (my code) | Same thing on the website |
 |---|---|---|
-| 🎤 **Listen for up to 15 seconds** (live test) | [`count_coughs()`](python/khaansi_brain.py#L312) | [`countCoughs()`](website/lib/brain.js#L162) |
-| Step 1 · Clean away fan / cooler hum | [`clean_sound()`](python/khaansi_brain.py#L86) | [`cleanSound()`](website/lib/brain.js#L58) |
-| Step 2-3 · Find each loud burst (khu-khu-khu = 3) | [`find_bursts()`](python/khaansi_brain.py#L127) · [`split_new_blasts()`](python/khaansi_brain.py#L147) | [`findBursts()`](website/lib/brain.js#L111) · [`splitNewBlasts()`](website/lib/brain.js#L101) |
-| Step 4 · Rules + AI ear decide: cough or not? | [`judge_burst()`](python/khaansi_brain.py#L265) · [`ai_cough_score()`](python/khaansi_brain.py#L194) | [`loadAiEar()`](website/lib/brain.js#L125) · [`aiScore()`](website/lib/brain.js#L142) |
-| (Optional) Gemini second opinion (website: can only confirm an unsure sound; Python: the higher of the two counts) | [`final_count()`](python/khaansi_brain.py#L567) | [`api/listen`](website/app/api/listen/route.js#L11) |
+| 🎤 **Listen for up to 15 seconds** (live test) | [`count_coughs()`](python/khaansi_brain.py#L285) | [`countCoughs()`](website/lib/brain.js#L172) |
+| Step 1 · Clean away fan / cooler hum | [`clean_sound()`](python/khaansi_brain.py#L92) | [`cleanSound()`](website/lib/brain.js#L61) |
+| Step 2-3 · Find each loud burst (khu-khu-khu = 3) | [`find_bursts()`](python/khaansi_brain.py#L133) · [`split_new_blasts()`](python/khaansi_brain.py#L153) | [`findBursts()`](website/lib/brain.js#L114) · [`splitNewBlasts()`](website/lib/brain.js#L104) |
+| Step 4 · Rules + AI ear decide: cough or not? | [`judge_burst()`](python/khaansi_brain.py#L261) · [`cough_score()`](python/khaansi_brain.py#L211) | [`loadAiEar()`](website/lib/brain.js#L128) · [`coughScore()`](website/lib/brain.js#L151) |
+| (Optional) Gemini second opinion (it can only confirm a sound the code was unsure about) | [`final_count()`](python/khaansi_brain.py#L555) | [`api/listen`](website/app/api/listen/route.js#L12) |
 | 🙋 **Whose cough?** Teach one person (3 coughs) → this person / someone else / Not sure | [`fingerprint()`](python/khaansi_whose.py#L55) · [`decide()`](python/khaansi_whose.py#L87) · [`split_one()`](python/khaansi_whose.py#L113) | [`fingerprint()`](website/lib/whose.js#L50) · [`decide()`](website/lib/whose.js#L83) · [`splitOne()`](website/lib/family.js#L20) |
-| ▶️ **Start night watch** – coughs per hour | [`add_coughs()`](python/khaansi_brain.py#L383) · [`night_table()`](python/khaansi_brain.py#L403) | [`addCoughs()`](website/lib/brain.js#L229) · [`nightTable()`](website/lib/brain.js#L235) |
-| 📋 **Morning report** for the doctor | [`morning_report()`](python/khaansi_brain.py#L441) | [`morningReport()`](website/lib/brain.js#L259) |
-| ✨ **Write it in simple Hindi with AI** | [`ai_report()`](python/khaansi_brain.py#L497) · [`answer_is_safe()`](python/khaansi_brain.py#L489) | [`safe()`](website/app/api/report/route.js#L4) in api/report |
+| ▶️ **Start night watch** – coughs per hour | [`add_coughs()`](python/khaansi_brain.py#L359) · [`night_table()`](python/khaansi_brain.py#L379) | [`addCoughs()`](website/lib/brain.js#L246) · [`nightTable()`](website/lib/brain.js#L252) |
+| 📋 **Morning report** for the doctor | [`morning_report()`](python/khaansi_brain.py#L417) | [`morningReport()`](website/lib/brain.js#L276) |
+| ✨ **Write it in simple Hindi with AI** | [`ai_report()`](python/khaansi_brain.py#L473) · [`answer_is_safe()`](python/khaansi_brain.py#L465) | [`safe()`](website/app/api/report/route.js#L4) in api/report |
 
 Click any blue name to jump straight to that line of code.
 
 ## The heart of the code
 
-The main job of the brain: clean → slice → find bursts → judge each burst. ([see it in the file](python/khaansi_brain.py#L312))
+The main job of the brain: clean → slice → find bursts → judge each burst. ([see it in the file](python/khaansi_brain.py#L285))
 
 ```python
 def count_coughs(samples, rate, start_db=START_DB):
@@ -73,7 +73,7 @@ def count_coughs(samples, rate, start_db=START_DB):
 1. **Our own rules** (written in [`khaansi_brain.py`](python/khaansi_brain.py)) find loud bursts and throw away claps (too short) and talking (too long).
 2. A **small AI ear – Google's YAMNet** (open model, 4 MB) runs **on the laptop / phone itself** and gives each burst a “cough score”. No sound leaves the device at night.
 3. **Whose cough?** Each cough becomes 12 numbers (a sound fingerprint, our own code, no AI). The family teaches one person with 3 coughs. Close to that person (distance up to 1.2) = this person; far (1.5 or more) = someone else; in between = **Not sure**: too close to tell. It can still mix up two people, so test it with the mic test. The taught cough stays only on that device.
-4. **Online second opinion:** for the short live test (up to 15 seconds), and for each round on the big screen (its newest 40 seconds), the sound is sent to Google Gemini (the box is ticked at first; untick it to keep sound on the device). The website counts its own coughs and marks each with a yellow line; if Gemini hears more, a sound the code was unsure about can become a yellow line, but Gemini cannot add one out of nothing. (The Python version shows the higher of the two counts.) With no internet, or if Gemini does not answer, the app shows its own count. The Hindi report is also written by Gemini, and [`answer_is_safe()`](python/khaansi_brain.py#L489) blocks any answer that names a disease.
+4. **Online second opinion:** for the short live test (up to 15 seconds), and for each round on the big screen (its newest 40 seconds), the sound is sent to Google Gemini (the box is ticked at first; untick it to keep sound on the device). The website counts its own coughs and marks each with a numbered yellow line (Python: an orange box); if Gemini hears more, a sound the code was unsure about can get a mark, but Gemini cannot add one out of nothing. With no internet, or if Gemini does not answer, the app shows its own count. The Hindi report is also written by Gemini, and [`answer_is_safe()`](python/khaansi_brain.py#L465) blocks any answer that names a disease.
 
 ## Safe and responsible
 
@@ -110,7 +110,12 @@ Computer test on made-up recordings built from coughs it never trained on, 150 c
 | Wrong counts in 128 clips of laughing, sneezing, breathing and other sounds | 32 | 59 |
 
 So it finds about twice as many coughs, and counts a laugh or a deep breath more often. These are computer
-tests, not tests with people. The website has version 5; the Python project still has version 4.
+tests, not tests with people. The website and the Python project both use version 5.
+
+**Noisy rooms (also 30 Dec):** if the first listen says no, the app listens once more with the steady room
+noise removed, and counts the sound only if it is very sure (93%). Computer test on 432 made-up
+recordings (324 coughs): coughs found went from 214 to 263, mostly in noisy-hall and far-phone ones,
+and sounds counted that were not coughs went from 142 to 172.
 
 ## Version 4 (14 Dec 2026): we trained our own small cough brain
 Google's YAMNet hears each sound; a small cough brain we trained on ~7,000 open recordings

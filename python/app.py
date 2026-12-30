@@ -68,6 +68,11 @@ def sound_picture(result):
             x=alt.X("start:Q", title="Seconds"), x2="end:Q",
             color=alt.Color("What:N", scale=alt.Scale(domain=["Cough", "Not a cough"],
                                                       range=["#f5a623", "#9aa5b1"]))))
+    marks = pd.DataFrame([{"start": e["at"], "No": str(n)} for n, e in
+                          enumerate((e for e in result["events"] if e["is_cough"]), 1)])
+    if len(marks):
+        layers.append(alt.Chart(marks).mark_text(align="left", dx=3, fontSize=18, fontWeight="bold", color="#8a5200").encode(
+            x="start:Q", y=alt.value(14), text="No:N"))
     st.altair_chart(alt.layer(*layers).properties(height=260), use_container_width=True)
 
 
@@ -120,8 +125,9 @@ with tab_test:
                 st.session_state["test_sound"] = brain.read_wav(clip.getvalue())
         st.info("Rule 1: loud part shorter than 0.06 s = clap or knock.  "
                 "Rule 2: longer than 1.2 s = talking.  "
-                "Rule 3: the AI ear (YAMNet, on this laptop) listens, and our own trained cough brain gives a cough score. 0.96 or more = cough. "
-                "It also catches quiet coughs that are only a little louder than the room.")
+                "Rule 3: the AI ear (YAMNet, on this laptop) listens, and our own trained cough brain gives a cough score. 0.70 or more = cough "
+                "(0.93 if it hears no cough at all in talking or in a very short bang). "
+                "Not sure? It listens once more with the room noise removed, and counts it only at 0.93 or more.")
         if brain.load_ai_ear() is None:
             st.warning("AI ear not found (run 1_install.bat once with internet). "
                        "Using the simple rules only.")
@@ -146,6 +152,8 @@ with tab_test:
             if max(result["loudness"] or [-99]) < -70:
                 st.warning("The microphone is almost silent. Check the mic is on and not muted.")
             sound_picture(result)
+            st.caption("Each numbered orange box is one counted cough. Grey = a sound that is not counted."
+                       + (f" Gemini AI also listened and heard {result['gemini']}." if result["checked"] else ""))
             with st.expander("See each sound"):
                 for n, e in enumerate(result["events"], 1):
                     icon = "🟠" if e["is_cough"] else "⚪"

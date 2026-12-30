@@ -10,6 +10,7 @@ export const START_DB = 6, END_DB = 4, PEAK_DB = 8, NEW_BLAST_DB = 10;
 export const SHORTEST_COUGH = 0.06;   // rule 1: loud part shorter = clap or knock
 export const LONGEST_COUGH = 1.2;     // rule 2: longer = talking or music
 export const AI_SAYS_COUGH = 0.7;     // rule 3 (v5): our trained cough brain's score for the burst
+export const AI_SAYS_COUGH_CLEANED = 0.93;   // second listen with the room sound removed: coughs in a noisy hall
 export const TALKING = 0.25, NO_COUGH = 0.005, AI_SAYS_COUGH_IN_TALK = 0.93;   // if the AI ear hears talking and no cough at all, we need to be much surer
 // 23 Dec: the AI ear's files are served by this website itself (/ai), so the browser can keep them
 // for offline use. The Google/jsDelivr copies are only a second try.
@@ -191,6 +192,10 @@ export async function countCoughs(samples, rate, startDb = START_DB) {
       const h = coughScore(ear, raw, (s + pk) * size, top - room, loudPart, length); score = h.p; extra = { speech: +h.speech.toFixed(3), cough: +h.cough.toFixed(3) };
       const clapLike = h.cough < NO_COUGH && (h.speech >= TALKING || length <= CLAP_LENGTH + 0.001);
       const need = clapLike ? AI_SAYS_COUGH_IN_TALK : AI_SAYS_COUGH;
+      if (score < need) {   // noisy room? listen again with the room sound removed, and only trust a very sure answer
+        const again = coughScore(ear, x, (s + pk) * size, top - room, loudPart, length).p;
+        if (again >= AI_SAYS_COUGH_CLEANED) score = again;
+      }
       [isCough, reason] = score >= need ? [true, "Cough"] : [false, "AI: not a cough"];
     }
     const before = events.findLast(c => c.isCough);

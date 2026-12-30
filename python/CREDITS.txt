@@ -2,7 +2,13 @@ KHAANSI GINTI - where the sounds and models came from
 
 AI ear: YAMNet by Google (Apache 2.0), downloaded by 1_install.bat into yamnet.tflite
 
-Our cough brain (learned_cough_ear.json) was trained on 14 Dec 2026 with these open recordings:
+Our cough brain (learned_cough_ear.json, version 5) was trained on 30 Dec 2026 on single sounds cut from
+about 1,200 open recordings, with quiet and noisy copies:
+- ESC-50 environmental sounds (see below), CC BY-NC 3.0
+- LibriSpeech (talking), CC BY 4.0
+- Free Spoken Digit Dataset (counting aloud), CC BY-SA 4.0
+
+The older version 4 brain (14 Dec 2026) was trained with these:
 - COUGHVID crowdsourcing dataset, EPFL (Orlandic, Teijeiro, Atienza), CC BY 4.0
   https://zenodo.org/records/7024894  - 2,324 recordings for training, 721 kept apart for testing.
   We used only clips that doctors marked "cough" or "no cough". No names, no health details were used.
