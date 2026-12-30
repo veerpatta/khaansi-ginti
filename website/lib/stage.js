@@ -23,7 +23,7 @@ function peak(r, e) {
 
 // x: Float32Array of the window. start: seconds since listening began.
 // counted: list of {t} already counted (changed in place); counted.until = everything before this moment is done.
-// Returns {coughs: [{t, end, print, score}], others: [{t, end, reason, score, speech, cough, print}]}.
+// Returns {coughs: [{t, print, score}], others: [{t, reason}]}.
 export async function listenWindow(x, rate, start, counted, isLast = false) {
   const end = start + x.length / rate, r = await brain.countCoughs(x, rate), coughs = [], others = [];
   const from = counted.until ?? -1, seen = counted.slice();
@@ -33,10 +33,7 @@ export async function listenWindow(x, rate, start, counted, isLast = false) {
   if (going) until = Math.max(from, going.t);                                     // still going on: wait for all of it
   let last = null;                                                                // the cough just before this sound
   for (const s of sounds) {
-    if (!s.isCough) {
-      if (s.t >= from && s.t < until) others.push({ t: s.t, end: s.end, isCough: false, reason: s.reason, score: s.score, speech: s.speech, cough: s.cough,
-        print: brain.maybeCough(s) ? fingerprint(r.clean, s.at, s.length) : null });   // kept in case Gemini hears it too
-      continue; }   // never hides a cough
+    if (!s.isCough) { if (s.t >= from && s.t < until) others.push({ t: s.t, reason: s.reason }); continue; }   // never hides a cough
     if (s.t < from - 0.1 || seen.some(c => Math.abs(c.t - s.t) < SAME_COUGH_SECONDS)) { last = s; continue; }  // done in an earlier look
     if (s.t >= until) continue;                                                   // too new: the next look decides
     const gap = last ? s.t - last.t : 99;

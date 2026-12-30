@@ -7,7 +7,7 @@ import * as brain from "../../lib/brain";
 import { openOne } from "../../lib/mic";
 import * as stageBrain from "../../lib/stage";
 import { decide, BURST_GAP, BURST_MAX } from "../../lib/whose";
-import { readOwner } from "../../lib/family";
+import { readOwner, splitOne } from "../../lib/family";
 import { EarStatus } from "../ear";
 import { Lungs, Spinner, SoundPicture, MicName, useMicName, useOnline, useSeconds, micTrouble } from "../ui";
 const { listenWindow, WINDOW_SECONDS, STEP_SECONDS } = stageBrain;
@@ -34,7 +34,6 @@ export default function Stage() {
   const [gem, setGem] = useState(true);      // online AI second count after each round (same switch as the app)
   const [check, setCheck] = useState(null);  // {ours, gemini, final, state: "asking"|"done"|"none", why}
   const [picture, setPicture] = useState(null);  // the round as a loudness picture with one yellow line per counted cough
-  const sounds = useRef([]);                     // every sound of this round: {t, end, isCough, ...}
   const live = useRef(null), buf = useRef({ chunks: [], got: 0, used: 0 }), counted = useRef([]), busy = useRef(false);
   const ownerRef = useRef(owner), burst = useRef(null), round = useRef({ chunks: [], n: 0, rate: 48000 }), countsRef = useRef(ZERO);
   ownerRef.current = owner; countsRef.current = counts;
@@ -51,7 +50,7 @@ export default function Stage() {
   async function start() {
     if (phaseRef.current !== "idle") return false;
     go("starting"); run.current++;                 // a late Gemini answer from the last round is now ignored
-    setError(""); setCheck(null); setPicture(null); sounds.current = []; buf.current = { chunks: [], got: 0, used: 0, rate: 48000 }; counted.current = []; round.current = { chunks: [], n: 0, rate: 48000 };
+    setError(""); setCheck(null); setPicture(null); buf.current = { chunks: [], got: 0, used: 0, rate: 48000 }; counted.current = []; round.current = { chunks: [], n: 0, rate: 48000 };
     try {
       const m = await openOne(chunk => {
         const b = buf.current; b.chunks.push(chunk); b.got += chunk.length;
@@ -74,7 +73,6 @@ export default function Stage() {
     let have = n; while (b.chunks.length && have - b.chunks[0].length >= rate * 10) { have -= b.chunks[0].length; b.chunks.shift(); }   // forget old sound
     b.used = b.got;
       const r = await listenWindow(win, rate, startSec, counted.current, isLast);
-      sounds.current.push(...r.coughs.map(c => ({ t: c.t, end: c.end, isCough: true })), ...r.others);
       for (const c of r.coughs) {
         // A burst (coughs less than 1.2 s apart) is judged together: take its coughs back, decide again.
         let g = burst.current;
@@ -96,36 +94,35 @@ export default function Stage() {
     if (buf.current.got) try { await think(buf.current.rate, true); } catch {}       // the newest seconds too: a cough just before Stop counts. A failure keeps the count so far
     await new Promise(r => setTimeout(r, 100));                                     // let the screen take the new numbers
     const c = countsRef.current, ours = c.me + c.other + c.unsure, rd = round.current;
-    // The picture: the whole round, one yellow line for every cough in the boxes above.
+    // Count the whole round once more, the same way the phone page does: it hears the room better than the
+    // 4-second looks, so the boxes can change a little here. Every cough in them gets a yellow line.
+    // (A round longer than 40 s keeps the live counts, without a picture.)
     const all = new Float32Array(rd.n); let o = 0; for (const ch of rd.chunks) { all.set(ch, o); o += ch.length; }
-    const skipped = (buf.current.got - rd.n) / rd.rate, list = sounds.current;
-    const loud = rd.n ? Array.from(brain.sliceSound(brain.cleanSound(brain.to16k(all, rd.rate)))) : [];
-    const sorted = [...loud].sort((a, b) => a - b), line = Math.max(sorted[Math.floor(sorted.length / 2)] ?? -90, -90) + brain.START_DB;
-    const draw = () => setPicture(loud.length ? { loud, line, marks: list.filter(e => e.t >= skipped).sort((a, b) => a.t - b.t)
-      .map(e => ({ at: e.t - skipped, length: e.end - e.t, isCough: e.isCough })) } : null);
-    draw();
+    let r = null;
+    if (rd.n && buf.current.got - rd.n < rd.rate * 0.5) try { r = await brain.countCoughs(all, rd.rate); } catch {}
+    if (run.current !== id) return;
+    const show = () => {
+      const split = r && splitOne(r, ownerRef.current); if (!split) return null;
+      setCounts({ me: split.me, other: split.other, unsure: split.unsure });
+      setPicture({ loud: r.loud, line: r.line, marks: [...r.events] });
+      return split.me + split.other + split.unsure;
+    };
+    const mine = show() ?? ours;
     go("idle");                                        // a new round may start while Gemini is still listening
     if (run.current !== id) return;
-    if (!gem || !rd.n) { setCheck({ ours, state: "none", why: "the Gemini box is unticked" }); return; }
-    if (!navigator.onLine) { setCheck({ ours, state: "none", why: "no internet" }); return; }
-    setCheck({ ours, state: "asking" });
+    if (!gem || !rd.n) { setCheck({ ours: mine, state: "none", why: "the Gemini box is unticked" }); return; }
+    if (!navigator.onLine) { setCheck({ ours: mine, state: "none", why: "no internet" }); return; }
+    setCheck({ ours: mine, state: "asking" });
     const g = await fetch("/api/listen", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ wav: brain.toWavBase64(all, rd.rate) }), signal: AbortSignal.timeout(9000) })
       .then(x => x.json()).then(j => j.coughs).catch(() => null);
     if (run.current !== id) return;                    // counts were cleared or a new round started
-    const nowC = countsRef.current, ours2 = nowC.me + nowC.other + nowC.unsure;
-    if (g == null) { setCheck({ ours: ours2, state: "none", why: "Gemini did not answer" }); return; }
-    // Gemini heard more (in this round)? Sounds we were unsure of become coughs and get a yellow line.
-    const inRound = list.filter(e => e.t >= skipped), before = inRound.filter(e => e.isCough).length;
-    const added = brain.secondOpinion(inRound, g) - before;
-    if (added) {
-      for (const e of inRound.filter(e => e.isCough && e.print)) give(decide([e.print], ownerRef.current.prints).say, 1);
-      draw();
-    }
-    setCheck({ gemini: g, final: ours2 + added, state: "done", secs: Math.round(rd.n / rd.rate) });
+    if (g == null) { setCheck({ ours: mine, state: "none", why: "Gemini did not answer" }); return; }
+    if (r) brain.secondOpinion(r.events, g);           // Gemini heard more? An unsure sound becomes a yellow line
+    setCheck({ gemini: g, final: show() ?? mine, state: "done", secs: Math.round(rd.n / rd.rate) });
   }
   function give(k, n) { setCounts(x => ({ ...x, [k]: x[k] + n })); }
-  function reset() { if (phaseRef.current === "finishing") return; run.current++; setCounts(ZERO); setPicture(null); sounds.current = []; setTicker([]); burst.current = null; setCheck(null); }
+  function reset() { if (phaseRef.current === "finishing") return; run.current++; setCounts(ZERO); setPicture(null); setTicker([]); burst.current = null; setCheck(null); }
   const taught = owner.prints.length > 0, notReady = ear === "loading" || ear === "off" || !taught;
   useEffect(() => {
     const k = e => { if (e.target.tagName === "INPUT") return;
