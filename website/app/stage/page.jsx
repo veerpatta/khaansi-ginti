@@ -100,7 +100,7 @@ export default function Stage() {
     setCheck({ ours, state: "asking" });
     const all = new Float32Array(rd.n); let o = 0; for (const ch of rd.chunks) { all.set(ch, o); o += ch.length; }
     const g = await fetch("/api/listen", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ wav: brain.toWavBase64(all, rd.rate) }), signal: AbortSignal.timeout(20000) })
+      body: JSON.stringify({ wav: brain.toWavBase64(all, rd.rate) }), signal: AbortSignal.timeout(9000) })
       .then(x => x.json()).then(j => j.coughs).catch(() => null);
     if (run.current !== id) return;                    // counts were cleared or a new round started
     const now = countsRef.current, ours2 = now.me + now.other + now.unsure;

@@ -2,13 +2,15 @@
 import COUGH_BRAIN from "./learned_cough_ear.json";
 // 1 CLEAN the steady room sound, 2 SLICE into 20 ms, 3 FIND bursts (split khu-khu-khu),
 // 4 JUDGE: rules + the AI ear (Google's YAMNet, runs inside this browser, sound never leaves)
+// 30 Dec (version 5): the old judge needed 96% and threw away many ordinary coughs. The new one is
+// trained on single bursts, hears the plain sound (not the cleaned one) and needs 70%.
 export const RATE = 16000;
 export const SLICE_SECONDS = 0.02;
-export const START_DB = 6, END_DB = 4, PEAK_DB = 8, NEW_BLAST_DB = 10, QUIET_COUGH_DB = 4;
+export const START_DB = 6, END_DB = 4, PEAK_DB = 8, NEW_BLAST_DB = 10;
 export const SHORTEST_COUGH = 0.06;   // rule 1: loud part shorter = clap or knock
 export const LONGEST_COUGH = 1.2;     // rule 2: longer = talking or music
-export const AI_SAYS_COUGH = 0.96;    // rule 3 (v4): our trained cough brain's score around the burst
-export const AI_SAYS_COUGH_ALONE = 0.96;
+export const AI_SAYS_COUGH = 0.7;     // rule 3 (v5): our trained cough brain's score for the burst
+export const TALKING = 0.25, NO_COUGH = 0.005, AI_SAYS_COUGH_IN_TALK = 0.93;   // if the AI ear hears talking and no cough at all, we need to be much surer
 // 23 Dec: the AI ear's files are served by this website itself (/ai), so the browser can keep them
 // for offline use. The Google/jsDelivr copies are only a second try.
 const EAR_FILES = [
@@ -139,16 +141,20 @@ export function loadAiEar() {
 }
 // The person chose to go on without the AI ear (talking may then be counted as a cough).
 export function setRulesOnly(on = true) { rulesOnly = on; }
-function aiScore(ear, x, a, b) {
+// Our own small cough brain. It reads the AI ear's 521 sound scores for the 1 second around the
+// loudest moment of the burst, plus how strong and how long the burst is.
+// The second is made equally loud first, so a far or soft cough is heard like a near one.
+export function coughScore(ear, raw, peakSample, snr, loudPart, length) {
   const clip = new Float32Array(15600);
-  for (let i = a, j = 0; i < b && j < 15600; i++, j++) clip[j] = i >= 0 && i < x.length ? x[i] : 0;
-  const res = ear.classify(clip, RATE);
-  const cats = res?.[0]?.classifications?.[0]?.categories || [];
-  // v4: our own small cough brain (trained on 7,000 real recordings) reads 20 of the 521 sound scores.
-  const score = {}; for (const c of cats) score[c.categoryName] = c.score;
-  let total = COUGH_BRAIN.bias;
-  for (const [name, weight] of Object.entries(COUGH_BRAIN.weights)) total += weight * Math.log((score[name] || 0) + 0.001);
-  return 1 / (1 + Math.exp(-total));
+  for (let k = 0, i = peakSample - 7800; k < 15600; k++, i++) clip[k] = i >= 0 && i < raw.length ? raw[i] : 0;
+  let max = 1e-9; for (const v of clip) max = Math.max(max, Math.abs(v));
+  for (let k = 0; k < 15600; k++) clip[k] *= 0.5 / max;
+  const cats = ear.classify(clip, RATE)?.[0]?.classifications?.[0]?.categories || [];
+  const score = new Float64Array(COUGH_BRAIN.w.length); for (const c of cats) score[c.index] = c.score;
+  let total = COUGH_BRAIN.bias + COUGH_BRAIN.snr * snr + COUGH_BRAIN.loud * loudPart + COUGH_BRAIN.len * length;
+  for (let i = 0; i < score.length; i++) total += COUGH_BRAIN.w[i] * Math.log(score[i] + 0.001);
+  const is = i => score[i];
+  return { p: 1 / (1 + Math.exp(-total)), speech: is(0), cough: is(42) };
 }
 function hissShare(x, a, b) {
   let n = 1; while (n < b - a) n <<= 1;
@@ -161,19 +167,17 @@ function hissShare(x, a, b) {
 
 export async function countCoughs(samples, rate, startDb = START_DB) {
   const ear = await loadAiEar();
-  const x = cleanSound(to16k(samples, rate));
+  const raw = to16k(samples, rate), x = cleanSound(raw);
   const loud = sliceSound(x);
   if (!loud.length) return { coughs: 0, events: [], loud: [], line: 0, ai: !!ear };
   const room = Math.max(percentile(loud, 50), -90);
-  const timeline = [];
-  if (ear) for (let i = 0; i <= Math.max(0, x.length + 15600 - 15600); i += Math.floor(RATE * 0.24)) timeline.push([i / RATE, aiScore(ear, x, i - 7800, i + 7800)]);
   const events = [], size = Math.floor(RATE * SLICE_SECONDS);
   for (const [s, e] of findBursts(loud, room, startDb)) {
     let top = -999, pk = 0; for (let k = s; k <= e; k++) if (loud[k] > top) { top = loud[k]; pk = k - s; }
     if (top < room + PEAK_DB) continue;
     let loudN = 0; for (let k = s; k <= e; k++) if (loud[k] > top - 10) loudN++;
     const loudPart = loudN * SLICE_SECONDS, length = (e - s + 1) * SLICE_SECONDS;
-    let isCough, reason, score = 0;
+    let isCough, reason, score = 0, extra = {};
     if (loudPart < SHORTEST_COUGH) [isCough, reason] = [false, "Too short (clap or knock)"];
     else if (length > LONGEST_COUGH) [isCough, reason] = [false, "Too long (talking or music)"];
     else if (!ear) {
@@ -181,26 +185,12 @@ export async function countCoughs(samples, rate, startDb = START_DB) {
       else if (pk / (e - s + 1) > 0.4) [isCough, reason] = [false, "Does not start with a blast"];
       else [isCough, reason] = [true, "Cough (rules)"];
     } else {
-      const peakT = (s + pk) * SLICE_SECONDS;
-      const around = Math.max(0, ...timeline.filter(([t]) => Math.abs(t - peakT) <= 0.3).map(([, v]) => v));
-      const a = Math.floor(Math.max(0, s * SLICE_SECONDS - 0.15) * RATE), b = Math.floor(Math.min(x.length, ((e + 1) * SLICE_SECONDS + 0.15) * RATE));
-      const alone = aiScore(ear, x, a, b);
-      score = Math.max(around, alone);
-      [isCough, reason] = around >= AI_SAYS_COUGH || alone >= AI_SAYS_COUGH_ALONE ? [true, "Cough"] : [false, "AI: not a cough"];
+      const h = coughScore(ear, raw, (s + pk) * size, top - room, loudPart, length); score = h.p; extra = { speech: +h.speech.toFixed(3), cough: +h.cough.toFixed(3) };
+      const need = h.speech >= TALKING && h.cough < NO_COUGH ? AI_SAYS_COUGH_IN_TALK : AI_SAYS_COUGH;
+      [isCough, reason] = score >= need ? [true, "Cough"] : [false, "AI: not a cough"];
     }
-    events.push({ at: +(s * SLICE_SECONDS).toFixed(2), length: +length.toFixed(2), score: +score.toFixed(2), isCough, reason });
+    events.push({ at: +(s * SLICE_SECONDS).toFixed(2), length: +length.toFixed(2), score: +score.toFixed(2), isCough, reason, ...extra });
   }
-  // Quiet coughs: the AI ear is sure (0.3+) at a spot we did not count, and there is a small sound there.
-  const counted = events.filter(e => e.isCough).map(e => e.at);
-  timeline.forEach(([t, v], k) => {
-    const before = k > 0 ? timeline[k - 1][1] : 0, after = k + 1 < timeline.length ? timeline[k + 1][1] : 0;
-    if (v < AI_SAYS_COUGH || v < before || v <= after) return;
-    if (counted.some(c => Math.abs(t - c) < 0.6)) return;
-    let top = -999; for (let k2 = Math.floor(Math.max(0, t - 0.4) / SLICE_SECONDS); k2 < Math.min(loud.length, (t + 0.4) / SLICE_SECONDS); k2++) top = Math.max(top, loud[k2]);
-    if (top < room + QUIET_COUGH_DB) return;
-    events.push({ at: +t.toFixed(2), length: 0.3, score: +v.toFixed(2), isCough: true, reason: "Quiet cough (AI ear)" }); counted.push(t);
-  });
-  events.sort((a, b) => a.at - b.at);
   return { coughs: events.filter(e => e.isCough).length, events, loud: Array.from(loud), line: room + startDb, room, ai: !!ear, clean: x };
 }
 

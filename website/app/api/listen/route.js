@@ -1,6 +1,7 @@
 // Optional "second opinion": Gemini listens to a SHORT test recording and counts coughs.
 // Used only for the live test (not the night watch). Nothing is saved.
-const MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest"];
+// 30 Dec: the small fast model goes first (about 1.5 s against 4-11 s, and closer counts in our test).
+const MODELS = ["gemini-flash-lite-latest", "gemini-flash-latest"];
 const ASK = `This is a short recording from a laptop microphone, maybe in a noisy hall.
 Count every COUGH you hear, including small or quiet coughs.
 Each separate cough sound counts as 1 (a "khu-khu-khu" is 3 coughs).
@@ -26,7 +27,7 @@ export async function POST(req) {
           contents: [{ parts: [{ inlineData: { mimeType: "audio/wav", data: wav } }, { text: ASK }] }],
           generationConfig: { temperature: 0, responseMimeType: "application/json" },
         }),
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(model.includes("lite") ? 4000 : 6000),
       });
       const j = await r.json();
       const text = j?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("").trim();
