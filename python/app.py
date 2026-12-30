@@ -33,7 +33,7 @@ if saved.get("version") == 3:           # old versions used a louder line, so we
 log = brain.read_json(brain.LOG_FILE, {})
 owner = whose.read_owner()                      # the ONE person we count for (12 numbers per cough, no sound)
 if owner["name"]:
-    settings["person"] = owner["name"]          # one name box only: the one on the Test screen
+    settings["person"] = owner["name"]          # one name box only: the one on the Whose cough screen
 WHO_FILE = os.path.join(brain.DATA_FOLDER, "who_log.json")
 who_log = brain.read_json(WHO_FILE, {})
 
@@ -46,8 +46,8 @@ st.markdown(
     </div>""", unsafe_allow_html=True)
 st.write("")
 
-tab_test, tab_night, tab_report, tab_card = st.tabs(
-    ["🎤 Abhi Test Karo", "🌙 Raat Ki Nigrani", "📊 Subah Ki Report", "✅ Score Card & Settings"])
+tab_test, tab_whose, tab_night, tab_report, tab_card = st.tabs(
+    ["🎤 Count coughs", "👤 Whose cough", "🌙 Raat Ki Nigrani", "📊 Subah Ki Report", "✅ Score Card & Settings"])
 
 
 def sound_picture(result):
@@ -77,9 +77,72 @@ def sound_picture(result):
 
 
 # =================================================================
-# Screen 1: the judge test
+# Screen 1: count the coughs (the main screen)
 # =================================================================
 with tab_test:
+    left, right = st.columns([1, 1.6])
+    with left:
+        st.subheader("Press, then cough")
+        st.caption("It listens for 10 seconds. Sit within 1 metre of the laptop. The sound is not saved.")
+        use_gemini = st.toggle("Also use Gemini AI for a second check (sends only these 10 seconds)",
+                               value=bool(read_key()), disabled=not read_key(),
+                               help="Needs internet and a key in my_keys.env. The night watch never sends sound.")
+        if st.button("▶️ Start counting", type="primary", use_container_width=True):
+            try:
+                with st.spinner("Listening... cough now!"):
+                    st.session_state["test_sound"] = (brain.listen(10), brain.LISTEN_RATE)
+            except Exception as e:
+                st.error(f"Could not use the microphone: {e}")
+        with st.expander("Other way: record in the browser"):
+            clip = st.audio_input("Record", key="clip")
+            if clip is not None and st.session_state.get("clip_used") != clip.file_id:
+                st.session_state["clip_used"] = clip.file_id
+                st.session_state["test_sound"] = brain.read_wav(clip.getvalue())
+        with st.expander("How it decides"):
+            st.info("Rule 1: loud part shorter than 0.06 s = clap or knock.  "
+                    "Rule 2: longer than 1.2 s = talking.  "
+                    "Rule 3: the AI ear (YAMNet, on this laptop) listens, and our own trained cough brain gives a cough score. 0.65 or more = cough "
+                    "(0.93 if it hears no cough at all in talking or in a very short bang). "
+                    "Not sure? It listens once more with the room noise removed, and counts it only at 0.93 or more.")
+            if brain.load_ai_ear() is None:
+                st.warning("AI ear not found (run 1_install.bat once with internet). "
+                           "Using the simple rules only.")
+    with right:
+        if "test_sound" in st.session_state:
+            samples, rate = st.session_state["test_sound"]
+            if st.session_state.get("test_result_for") is not st.session_state["test_sound"]:
+                with st.spinner("Counting..."):                # count once per test, not on every click
+                    st.session_state["test_result"] = brain.final_count(
+                        samples, rate, settings["start_db"], read_key() if use_gemini else "")
+                st.session_state["test_result_for"] = st.session_state["test_sound"]
+            result = st.session_state["test_result"]
+            final = result["final"]
+            st.markdown(f"<div style='text-align:center;color:#0b3d6b;font-weight:800;line-height:1'>"
+                        f"<div style='font-size:220px'>{final}</div>"
+                        f"<div style='font-size:48px'>{'cough' if final == 1 else 'coughs'}</div></div>",
+                        unsafe_allow_html=True)
+            if max(result["loudness"] or [-99]) < -70:
+                st.warning("The microphone is almost silent. Check the mic is on and not muted.")
+            sound_picture(result)
+            st.caption("Each numbered orange box is one counted cough. Grey = a sound that is not counted."
+                       + (f" Gemini AI also listened and heard {result['gemini']}." if result["checked"] else ""))
+            with st.expander("See each sound"):
+                for n, e in enumerate(result["events"], 1):
+                    icon = "🟠" if e["is_cough"] else "⚪"
+                    st.write(f"{icon} **Sound {n}** at {e['at']} s · {e['length']} s long · "
+                             f"cough score {e['score']} → **{e['reason']}**")
+            if result["checked"]:
+                st.caption("This test sound was also checked by Gemini AI, then not saved.")
+            st.session_state["last_result"] = result
+            st.caption("Was it right? Mark it in the Score Card tab.")
+        else:
+            st.write("👈 Press Start counting, then cough.")
+
+
+# =================================================================
+# Screen 2: whose cough (we explain this one; counting does not need it)
+# =================================================================
+with tab_whose:
     st.subheader("Whose coughs do we count?")
     t1, t2 = st.columns([1, 1])
     new_name = t1.text_input("Name", owner["name"], max_chars=20)
@@ -104,71 +167,18 @@ with tab_test:
             t2.error(f"Could not use the microphone: {e}")
     st.caption("Every cough gets one of three answers: this person, someone else, or Not sure. "
                "Coughs less than 1.2 s apart are judged together. Too close to tell = Not sure. It can still mix up two people.")
-    left, right = st.columns([1, 1.3])
-    with left:
-        st.subheader("Cough 3 times, clap once")
-        st.caption("Press the big button, then make the sounds within 10 seconds. "
-                   "Sit within 1 metre of the laptop. The sound is not saved.")
-        use_gemini = st.toggle("Also use Gemini AI for this test (sends only these 10 seconds)",
-                               value=bool(read_key()), disabled=not read_key(),
-                               help="Needs internet and a key in my_keys.env. The night watch never sends sound.")
-        if st.button("🎤 Listen for 10 seconds", type="primary", use_container_width=True):
-            try:
-                with st.spinner("Listening... cough now!"):
-                    st.session_state["test_sound"] = (brain.listen(10), brain.LISTEN_RATE)
-            except Exception as e:
-                st.error(f"Could not use the microphone: {e}")
-        with st.expander("Other way: record in the browser"):
-            clip = st.audio_input("Record", key="clip")
-            if clip is not None and st.session_state.get("clip_used") != clip.file_id:
-                st.session_state["clip_used"] = clip.file_id
-                st.session_state["test_sound"] = brain.read_wav(clip.getvalue())
-        st.info("Rule 1: loud part shorter than 0.06 s = clap or knock.  "
-                "Rule 2: longer than 1.2 s = talking.  "
-                "Rule 3: the AI ear (YAMNet, on this laptop) listens, and our own trained cough brain gives a cough score. 0.65 or more = cough "
-                "(0.93 if it hears no cough at all in talking or in a very short bang). "
-                "Not sure? It listens once more with the room noise removed, and counts it only at 0.93 or more.")
-        if brain.load_ai_ear() is None:
-            st.warning("AI ear not found (run 1_install.bat once with internet). "
-                       "Using the simple rules only.")
-    with right:
-        if "test_sound" in st.session_state:
-            samples, rate = st.session_state["test_sound"]
-            if st.session_state.get("test_result_for") is not st.session_state["test_sound"]:
-                with st.spinner("Counting..."):                # count once per test, not on every click
-                    st.session_state["test_result"] = brain.final_count(
-                        samples, rate, settings["start_db"], read_key() if use_gemini else "")
-                st.session_state["test_result_for"] = st.session_state["test_sound"]
-            result = st.session_state["test_result"]
-            final = result["final"]
-            st.markdown(f"<div style='font-size:64px;font-weight:800;color:#0b3d6b'>"
-                        f"{final} {'cough' if final == 1 else 'coughs'}</div>", unsafe_allow_html=True)
-            split = whose.split_one(result, owner)
-            if split and final > 0:
-                a, b, c = st.columns(3)
-                a.metric(owner["name"] or "This person", split["me"])
-                b.metric("Someone else", split["other"])
-                c.metric("Not sure", split["unsure"])
-            if max(result["loudness"] or [-99]) < -70:
-                st.warning("The microphone is almost silent. Check the mic is on and not muted.")
-            sound_picture(result)
-            st.caption("Each numbered orange box is one counted cough. Grey = a sound that is not counted."
-                       + (f" Gemini AI also listened and heard {result['gemini']}." if result["checked"] else ""))
-            with st.expander("See each sound"):
-                for n, e in enumerate(result["events"], 1):
-                    icon = "🟠" if e["is_cough"] else "⚪"
-                    st.write(f"{icon} **Sound {n}** at {e['at']} s · {e['length']} s long · "
-                             f"cough score {e['score']} → **{e['reason']}**")
-            if result["checked"]:
-                st.caption("This test sound was also checked by Gemini AI, then not saved.")
-            st.session_state["last_result"] = result
-            st.caption("Was it right? Mark it in the Score Card tab.")
-        else:
-            st.write("👈 Press Listen to see the result here.")
+    last = st.session_state.get("test_result")
+    split = whose.split_one(last, owner) if last else None
+    if split and last["final"] > 0:
+        st.write("The last count, split by person:")
+        a, b, c = st.columns(3)
+        a.metric(owner["name"] or "This person", split["me"])
+        b.metric("Someone else", split["other"])
+        c.metric("Not sure", split["unsure"])
 
 
 # =================================================================
-# Screen 2: the night watch
+# Screen 3: the night watch
 # =================================================================
 with tab_night:
     st.subheader(f"Raat Ki Nigrani for {settings['person']}")
@@ -203,7 +213,7 @@ with tab_night:
 
 
 # =================================================================
-# Screen 3: the morning report
+# Screen 4: the morning report
 # =================================================================
 with tab_report:
     nights = sorted(log.keys(), reverse=True)
@@ -239,7 +249,7 @@ with tab_report:
 
 
 # =================================================================
-# Screen 4: score card and settings
+# Screen 5: score card and settings
 # =================================================================
 with tab_card:
     st.subheader("✅ My testing score card")
@@ -265,7 +275,7 @@ with tab_card:
 
     st.divider()
     st.subheader("⚙️ Settings")
-    st.caption(f"Listening for: {settings['person']} (change the name on the Test screen).")
+    st.caption(f"Listening for: {settings['person']} (change the name on the Whose cough screen).")
     extra = st.slider("How much louder than the room must a sound start to be? (dB)",
                       4, 20, int(settings["start_db"]),
                       help="Normal: 6. Quiet cough missed? Make it smaller. "
