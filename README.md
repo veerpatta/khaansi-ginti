@@ -95,6 +95,23 @@ Counting works offline (the 4 MB AI ear file downloads once). Gemini is optional
 
 _The live site deploys automatically from the `website/` folder of this repo (Vercel)._
 
+## Version 5 (30 Dec 2026): the website counts ordinary coughs better
+The version 4 judge needed a score of 96% and threw away many ordinary coughs. The new small cough brain
+judges one burst at a time: it reads the AI ear's 521 sound scores for the second around the loudest
+moment, on the plain sound made equally loud, and needs 70% (93% if the AI ear hears talking and no cough).
+It was trained on single sounds cut from about 1,200 open recordings (ESC-50, CC BY-NC 3.0; LibriSpeech
+talking, CC BY 4.0; Free Spoken Digit counting, CC BY-SA 4.0), with quiet and noisy copies.
+
+Computer test on made-up recordings built from coughs it never trained on, 150 coughs in all:
+| | version 4 | version 5 |
+|---|---|---|
+| Coughs found | 46 | 89 |
+| Counting aloud wrongly counted | 0 | 0 |
+| Wrong counts in 128 clips of laughing, sneezing, breathing and other sounds | 32 | 59 |
+
+So it finds about twice as many coughs, and counts a laugh or a deep breath more often. These are computer
+tests, not tests with people. The website has version 5; the Python project still has version 4.
+
 ## Version 4 (14 Dec 2026): we trained our own small cough brain
 Google's YAMNet hears each sound; a small cough brain we trained on ~7,000 open recordings
 (COUGHVID, CC BY 4.0, and ESC-50, CC BY-NC 3.0, each also with a noisy copy) turns 20 of its
