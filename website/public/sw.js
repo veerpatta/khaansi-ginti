@@ -1,6 +1,6 @@
 // sw.js - keeps Khaansi Ginti working with no internet (23 Dec 2026).
 // New screens 29 Dec 2026: any change in this file makes the browser save both pages again.
-// New cough brain 30 Dec 2026.
+// New cough brain and yellow lines 30 Dec 2026.
 // The first visit saves the pages and the AI ear (about 26 MB) in the browser. Later visits work offline.
 // Sound is never stored here: only the app's own files.
 const CACHE = "kg-v1";
