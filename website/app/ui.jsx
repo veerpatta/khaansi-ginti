@@ -70,3 +70,21 @@ export function TwoTap({ children, sure, onSure }) {
   useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), 4000); return () => clearTimeout(t); }, [armed]);
   return <button className={armed ? "danger" : "ghost"} onClick={() => { if (!armed) return setArmed(true); setArmed(false); onSure(); }}>{armed ? sure : children}</button>;
 }
+
+// The loudness picture: every yellow line is one counted cough, numbered 1, 2, 3 ...
+export function SoundPicture({ loud, line, marks, slice, W = 640, H = 200 }) {
+  const n = loud.length || 1;
+  const min = Math.min(...loud, line - 10), max = Math.max(...loud, line + 10);
+  const y = v => H - ((v - min) / (max - min)) * (H - 24) - 4, x = i => (i / n) * W;
+  const path = loud.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  let k = 0;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="pic" role="img" aria-label={`Loudness picture with ${marks.filter(m => m.isCough).length} coughs marked in yellow`}>
+      {marks.map((m, i) => { const at = x(m.at / slice), w = Math.max(5, x(m.length / slice)); if (m.isCough) k++; return (
+        <g key={i}><rect x={at} width={w} y="0" height={H} fill={m.isCough ? "#f5a623" : "#9aa5b1"} opacity={m.isCough ? 0.55 : 0.25} />
+          {m.isCough && <text x={at + w / 2} y="17" textAnchor="middle" fontSize="17" fontWeight="700" fill="#7a4a00">{k}</text>}</g>); })}
+      <line x1="0" x2={W} y1={y(line)} y2={y(line)} stroke="#d62828" strokeDasharray="6 4" />
+      <path d={path} fill="none" stroke="#0b3d6b" strokeWidth="1.6" />
+    </svg>
+  );
+}

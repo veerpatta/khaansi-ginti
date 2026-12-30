@@ -9,7 +9,7 @@ import * as stageBrain from "../../lib/stage";
 import { decide, BURST_GAP, BURST_MAX } from "../../lib/whose";
 import { readOwner } from "../../lib/family";
 import { EarStatus } from "../ear";
-import { Lungs, Spinner, MicName, useMicName, useOnline, useSeconds, micTrouble } from "../ui";
+import { Lungs, Spinner, SoundPicture, MicName, useMicName, useOnline, useSeconds, micTrouble } from "../ui";
 const { listenWindow, WINDOW_SECONDS, STEP_SECONDS } = stageBrain;
 
 const NICE = r => r.startsWith("Too short") ? "👏 clap or knock" : r.startsWith("Too long") ? "🗣️ talking" : "🔊 a sound, not a cough";
@@ -33,6 +33,8 @@ export default function Stage() {
   const [, tick] = useState(0);
   const [gem, setGem] = useState(true);      // online AI second count after each round (same switch as the app)
   const [check, setCheck] = useState(null);  // {ours, gemini, final, state: "asking"|"done"|"none", why}
+  const [picture, setPicture] = useState(null);  // the round as a loudness picture with one yellow line per counted cough
+  const sounds = useRef([]);                     // every sound of this round: {t, end, isCough, ...}
   const live = useRef(null), buf = useRef({ chunks: [], got: 0, used: 0 }), counted = useRef([]), busy = useRef(false);
   const ownerRef = useRef(owner), burst = useRef(null), round = useRef({ chunks: [], n: 0, rate: 48000 }), countsRef = useRef(ZERO);
   ownerRef.current = owner; countsRef.current = counts;
@@ -49,7 +51,7 @@ export default function Stage() {
   async function start() {
     if (phaseRef.current !== "idle") return false;
     go("starting"); run.current++;                 // a late Gemini answer from the last round is now ignored
-    setError(""); setCheck(null); buf.current = { chunks: [], got: 0, used: 0, rate: 48000 }; counted.current = []; round.current = { chunks: [], n: 0, rate: 48000 };
+    setError(""); setCheck(null); setPicture(null); sounds.current = []; buf.current = { chunks: [], got: 0, used: 0, rate: 48000 }; counted.current = []; round.current = { chunks: [], n: 0, rate: 48000 };
     try {
       const m = await openOne(chunk => {
         const b = buf.current; b.chunks.push(chunk); b.got += chunk.length;
@@ -72,6 +74,7 @@ export default function Stage() {
     let have = n; while (b.chunks.length && have - b.chunks[0].length >= rate * 10) { have -= b.chunks[0].length; b.chunks.shift(); }   // forget old sound
     b.used = b.got;
       const r = await listenWindow(win, rate, startSec, counted.current, isLast);
+      sounds.current.push(...r.coughs.map(c => ({ t: c.t, end: c.end, isCough: true })), ...r.others);
       for (const c of r.coughs) {
         // A burst (coughs less than 1.2 s apart) is judged together: take its coughs back, decide again.
         let g = burst.current;
@@ -93,22 +96,36 @@ export default function Stage() {
     if (buf.current.got) try { await think(buf.current.rate, true); } catch {}       // the newest seconds too: a cough just before Stop counts. A failure keeps the count so far
     await new Promise(r => setTimeout(r, 100));                                     // let the screen take the new numbers
     const c = countsRef.current, ours = c.me + c.other + c.unsure, rd = round.current;
+    // The picture: the whole round, one yellow line for every cough in the boxes above.
+    const all = new Float32Array(rd.n); let o = 0; for (const ch of rd.chunks) { all.set(ch, o); o += ch.length; }
+    const skipped = (buf.current.got - rd.n) / rd.rate, list = sounds.current;
+    const loud = rd.n ? Array.from(brain.sliceSound(brain.cleanSound(brain.to16k(all, rd.rate)))) : [];
+    const sorted = [...loud].sort((a, b) => a - b), line = Math.max(sorted[Math.floor(sorted.length / 2)] ?? -90, -90) + brain.START_DB;
+    const draw = () => setPicture(loud.length ? { loud, line, marks: list.filter(e => e.t >= skipped).sort((a, b) => a.t - b.t)
+      .map(e => ({ at: e.t - skipped, length: e.end - e.t, isCough: e.isCough })) } : null);
+    draw();
     go("idle");                                        // a new round may start while Gemini is still listening
     if (run.current !== id) return;
     if (!gem || !rd.n) { setCheck({ ours, state: "none", why: "the Gemini box is unticked" }); return; }
     if (!navigator.onLine) { setCheck({ ours, state: "none", why: "no internet" }); return; }
     setCheck({ ours, state: "asking" });
-    const all = new Float32Array(rd.n); let o = 0; for (const ch of rd.chunks) { all.set(ch, o); o += ch.length; }
     const g = await fetch("/api/listen", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ wav: brain.toWavBase64(all, rd.rate) }), signal: AbortSignal.timeout(9000) })
       .then(x => x.json()).then(j => j.coughs).catch(() => null);
     if (run.current !== id) return;                    // counts were cleared or a new round started
-    const now = countsRef.current, ours2 = now.me + now.other + now.unsure;
+    const nowC = countsRef.current, ours2 = nowC.me + nowC.other + nowC.unsure;
     if (g == null) { setCheck({ ours: ours2, state: "none", why: "Gemini did not answer" }); return; }
-    setCheck({ ours: ours2, gemini: g, final: Math.max(g, ours2), state: "done", secs: Math.round(rd.n / rd.rate) });
+    // Gemini heard more (in this round)? Sounds we were unsure of become coughs and get a yellow line.
+    const inRound = list.filter(e => e.t >= skipped), before = inRound.filter(e => e.isCough).length;
+    const added = brain.secondOpinion(inRound, g) - before;
+    if (added) {
+      for (const e of inRound.filter(e => e.isCough && e.print)) give(decide([e.print], ownerRef.current.prints).say, 1);
+      draw();
+    }
+    setCheck({ gemini: g, final: ours2 + added, state: "done", secs: Math.round(rd.n / rd.rate) });
   }
   function give(k, n) { setCounts(x => ({ ...x, [k]: x[k] + n })); }
-  function reset() { if (phaseRef.current === "finishing") return; run.current++; setCounts(ZERO); setTicker([]); burst.current = null; setCheck(null); }
+  function reset() { if (phaseRef.current === "finishing") return; run.current++; setCounts(ZERO); setPicture(null); sounds.current = []; setTicker([]); burst.current = null; setCheck(null); }
   const taught = owner.prints.length > 0, notReady = ear === "loading" || ear === "off" || !taught;
   useEffect(() => {
     const k = e => { if (e.target.tagName === "INPUT") return;
@@ -149,9 +166,11 @@ export default function Stage() {
         {check?.state === "finishing" && <><div className="line"><Spinner /> Counting the last seconds…</div><div className="slide"><i /></div></>}
         {check?.state === "asking" && <><div className="line"><Spinner /><span>Our code counted <b>{check.ours}</b>. Asking Gemini AI (online) for a second count…</span></div><div className="slide"><i /></div></>}
         {check?.state === "done" && <div className="line reveal">Final count: <b className="final">{check.final}</b>
-          <span className="how2">Our code: <b>{check.ours}</b> · 🤖 Gemini AI: <b>{check.gemini}</b><br /><span className="muted">the higher of the two · {check.secs} s of sound sent, not saved</span></span></div>}
+          <span className="how2">one yellow line for each cough · 🤖 Gemini AI also heard <b>{check.gemini}</b><br /><span className="muted">{check.secs} s of sound sent to Gemini, not saved</span></span></div>}
         {check?.state === "none" && <div className="line reveal">Final count: <b className="final">{check.ours}</b> <span className="how2 muted">our own count on this laptop<br />({check.why})</span></div>}
       </section>
+
+      {picture && !on && <SoundPicture loud={picture.loud} line={picture.line} marks={picture.marks} slice={brain.SLICE_SECONDS} W={1600} H={150} />}
 
       <section className="ticker">
         {ticker.length ? ticker.map((x, i) => <span key={i}>{x} · <b>not counted</b></span>) : <span className="muted">Talk, clap or laugh: it shows here and is NOT counted.</span>}

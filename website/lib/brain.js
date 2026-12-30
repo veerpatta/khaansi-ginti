@@ -141,6 +141,9 @@ export function loadAiEar() {
 }
 // The person chose to go on without the AI ear (talking may then be counted as a cough).
 export function setRulesOnly(on = true) { rulesOnly = on; }
+// A clap or knock that is a little longer than rule 1 allows: very short, and the AI ear hears no cough
+// in it at all. It needs a very sure score to count (30 Dec: claps were being counted).
+export const CLAP_LENGTH = 0.18, SAME_COUGH_GAP = 0.25;   // two "coughs" starting this close are one
 // Our own small cough brain. It reads the AI ear's 521 sound scores for the 1 second around the
 // loudest moment of the burst, plus how strong and how long the burst is.
 // The second is made equally loud first, so a far or soft cough is heard like a near one.
@@ -186,12 +189,31 @@ export async function countCoughs(samples, rate, startDb = START_DB) {
       else [isCough, reason] = [true, "Cough (rules)"];
     } else {
       const h = coughScore(ear, raw, (s + pk) * size, top - room, loudPart, length); score = h.p; extra = { speech: +h.speech.toFixed(3), cough: +h.cough.toFixed(3) };
-      const need = h.speech >= TALKING && h.cough < NO_COUGH ? AI_SAYS_COUGH_IN_TALK : AI_SAYS_COUGH;
+      const clapLike = h.cough < NO_COUGH && (h.speech >= TALKING || length <= CLAP_LENGTH + 0.001);
+      const need = clapLike ? AI_SAYS_COUGH_IN_TALK : AI_SAYS_COUGH;
       [isCough, reason] = score >= need ? [true, "Cough"] : [false, "AI: not a cough"];
+    }
+    const before = events.findLast(c => c.isCough);
+    if (isCough && before && s * SLICE_SECONDS - before.at < SAME_COUGH_GAP) {   // the same cough in two pieces: one yellow line
+      before.length = +((e + 1) * SLICE_SECONDS - before.at).toFixed(2); continue;
     }
     events.push({ at: +(s * SLICE_SECONDS).toFixed(2), length: +length.toFixed(2), score: +score.toFixed(2), isCough, reason, ...extra });
   }
   return { coughs: events.filter(e => e.isCough).length, events, loud: Array.from(loud), line: room + startDb, room, ai: !!ear, clean: x };
+}
+
+// Gemini's second opinion. The count is always the number of yellow lines, so Gemini cannot add a
+// cough out of nothing: if it heard more than we did, our best "not sure" sounds (score 0.05 or more)
+// are turned into coughs, at most as many as Gemini heard. It never takes a cough away.
+export const MAYBE_COUGH = 0.05;
+export function maybeCough(e) {
+  return !e.isCough && e.reason === "AI: not a cough" && e.score >= MAYBE_COUGH;
+}
+export function secondOpinion(events, gemini) {
+  const extra = gemini - events.filter(e => e.isCough).length;
+  if (extra > 0) for (const e of events.filter(maybeCough).sort((a, b) => b.score - a.score).slice(0, extra))
+    Object.assign(e, { isCough: true, reason: "Cough (Gemini heard it too)" });
+  return events.filter(e => e.isCough).length;
 }
 
 // Pack the sound as a small WAV (16 kHz, 16-bit) in base64, for the optional Gemini check.

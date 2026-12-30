@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import * as brain from "../lib/brain";
 import * as fam from "../lib/family";
 import { EarStatus } from "./ear";
-import { Lungs, Spinner, MicName, TwoTap, useMicName, useOnline, useSeconds, micTrouble } from "./ui";
+import { Lungs, Spinner, MicName, TwoTap, useMicName, useOnline, useSeconds, micTrouble, SoundPicture } from "./ui";
 import * as night_ from "../lib/night";
 import { average, SPREAD, NEAR, FAR } from "../lib/whose";
 
@@ -29,22 +29,6 @@ async function openMic(onChunk) {
 function join(chunks) {
   const n = chunks.reduce((a, c) => a + c.length, 0), out = new Float32Array(n);
   let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; } return out;
-}
-
-function SoundPicture({ result }) {
-  const W = 640, H = 200, L = result.loud, n = L.length || 1;
-  const min = Math.min(...L, result.line - 10), max = Math.max(...L, result.line + 10);
-  const y = v => H - ((v - min) / (max - min)) * (H - 10) - 5, x = i => (i / n) * W;
-  const path = L.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="pic" role="img" aria-label="Loudness picture">
-      {result.events.map((e, i) => (
-        <rect key={i} x={x(e.at / brain.SLICE_SECONDS)} width={Math.max(3, x(e.length / brain.SLICE_SECONDS))}
-          y="0" height={H} fill={e.isCough ? "#f5a623" : "#9aa5b1"} opacity="0.4" />))}
-      <line x1="0" x2={W} y1={y(result.line)} y2={y(result.line)} stroke="#d62828" strokeDasharray="6 4" />
-      <path d={path} fill="none" stroke="#0b3d6b" strokeWidth="1.6" />
-    </svg>
-  );
 }
 
 // The 12 numbers of this cough next to the taught ones, so anyone can see why the app decided.
@@ -184,13 +168,14 @@ export default function Home() {
     const sound = join(chunks.current); chunks.current = [];
     const r = await brain.countCoughs(sound, m.rate);
     setMs(Math.round(performance.now() - t0));
-    // One answer: our counter + Gemini together. We show the HIGHER count: on real people both mostly miss coughs (23 Dec test).
+    // One answer: every counted cough is a yellow line. Gemini can only confirm a sound we were unsure of.
     let g = null;
     if (gem && navigator.onLine) go("asking");
     if (gem && navigator.onLine) g = await fetch("/api/listen", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ wav: brain.toWavBase64(sound, m.rate) }), signal: AbortSignal.timeout(9000) })
       .then(x => x.json()).then(j => j.coughs).catch(() => null);
-    r.final = g != null ? Math.max(g, r.coughs) : r.coughs;
+    if (g != null) r.coughs = brain.secondOpinion(r.events, g);
+    r.final = r.coughs; r.gemini = g;
     r.checked = g != null; r.tried = gem;
     r.split = fam.splitOne(r, ownerRef.current);
     setMarked(false); setResult(r);
@@ -318,13 +303,15 @@ export default function Home() {
           <MicName name={micName} />
           <div className="meter"><div style={{ width: `${level * 100}%` }} /></div>
           <ul className="rules"><li><b>Rule 1:</b> loud part shorter than 0.06 s = clap or knock</li>
-            <li><b>Rule 2:</b> longer than 1.2 s = talking</li><li><b>Rule 3:</b> the AI ear (YAMNet) hears the sound and our own trained cough brain gives a cough score. 0.70 or more = cough (0.93 if it hears talking and no cough).</li></ul>
+            <li><b>Rule 2:</b> longer than 1.2 s = talking</li><li><b>Rule 3:</b> the AI ear (YAMNet) hears the sound and our own trained cough brain gives a cough score. 0.70 or more = cough (0.93 if it hears no cough at all in talking or in a very short bang).</li></ul>
           <label className="muted"><input type="checkbox" style={{ width: "auto", marginRight: 6 }} checked={gem} onChange={e => { setGem(e.target.checked); try { localStorage.setItem("kg_gem2", e.target.checked ? "on" : "off"); } catch {} }} /> 🤖 Also send this test sound to Gemini AI online (Google). Untick to keep the sound on this device. Never at night.</label>
         </div>
         <div className="card resultcard" ref={resultBox} aria-live="polite">
           {recording ? <Listening level={level} /> : working ? <Waiting phase={phase} online={gem && online} />
           : !result ? <div className="empty"><span>🎤</span><p>The result will show here.</p></div> : <div className="reveal">
             <div className="count">{result.final} {result.final === 1 ? "cough" : "coughs"}</div>
+            <SoundPicture loud={result.loud} line={result.line} marks={result.events} slice={brain.SLICE_SECONDS} />
+            <p className="muted">Each numbered yellow line is one counted cough. Grey = a sound that is not counted.{result.gemini != null && ` Gemini AI also listened and heard ${result.gemini}.`}</p>
             {result.split && result.final > 0 && <div className="split">
               <div className="me"><b>{result.split.me}</b><span>{person}</span></div>
               <div className="other"><b>{result.split.other}</b><span>Someone else</span></div>
@@ -335,7 +322,6 @@ export default function Home() {
               : <p className="checkrow">Who really coughed? <button onClick={() => { setMicTest(fam.addMic("mine", result.split)); setMarked(true); }}>{person}</button>
                 <button onClick={() => { setMicTest(fam.addMic("others", result.split)); setMarked(true); }}>Someone else</button></p>)}
             {Math.max(...result.loud) < -70 && <p className="err">The microphone is almost silent. Check the mic is on and not muted.</p>}
-            <SoundPicture result={result} />
             <details><summary className="muted">See each sound</summary>
               <ol className="events">{result.events.map((e, i) =>
                 <li key={i}>{e.isCough ? "🟠" : "⚪"} at {e.at}s · {e.length}s long · cough score {e.score} → <b>{e.reason}</b></li>)}</ol></details>
@@ -389,7 +375,7 @@ export default function Home() {
           <li>The sound is cut into 20 ms slices. Each slice gets a loudness number.</li>
           <li>The normal room level is measured. A sound 6 dB louder starts a burst. A new blast inside a burst = a new cough (khu-khu-khu = 3).</li>
           <li>Each burst goes through 3 rules: not too short (clap), not too long (talking), and the AI ear (Google's YAMNet, runs in this browser) hears it, then our own cough brain (trained on single sounds cut from about 1,200 real internet recordings) must give a cough score of 0.70 or more (0.93 if it hears talking and no cough). Each sound is made equally loud first, so a soft cough is heard like a loud one.</li>
-          <li>Live test and big screen only, and only while the box is ticked (it is ticked at first; untick it to keep the sound on this device): the short test sound (up to 15 seconds), or the big-screen round (its newest 40 seconds), is sent online and Gemini (Google's AI) also listens to it, and the app combines both into one answer. The app shows the higher of the two counts, because in our tests with real people both counters mostly missed coughs rather than adding extra ones (throat clearing is the exception: our counter often takes it for a cough). At night no sound is ever sent.</li>
+          <li>Live test and big screen only, and only while the box is ticked (it is ticked at first; untick it to keep the sound on this device): the short test sound (up to 15 seconds), or the big-screen round (its newest 40 seconds), is sent online and Gemini (Google's AI) also listens to it. The count is always the number of yellow lines our code marks. If Gemini hears more coughs, a sound our code was unsure about can be turned into a yellow line; Gemini cannot add a cough where there was no such sound, and cannot remove one. At night no sound is ever sent.</li>
           <li>Every hour's count is saved. In the morning you get a chart to show the doctor. The "2 weeks" message needs 14 real nights in a row with cough (the practice night does not count).</li>
           <li><b>Whose cough?</b> One microphone cannot hear where a cough comes from, but it can hear how it sounds. One person teaches the app with 3 coughs, on the same mic. Every cough becomes 12 numbers (MFCC, the maths phones use for voices). Coughs less than 1.2 s apart are one burst and are judged together, like a sentence instead of one word. The app measures how far the burst is from the taught coughs: near = {person}, far = someone else, in between = Not sure. On 17 public cough recordings (bursts of 3): {person}'s own coughs 87% right, 3% wrong, 10% not sure; a stranger was counted as {person} 12% of the time (before: 99%). Public clips are easier than a real room, so use the mic test on the Test tab.</li></ol>
         <p><b>Why?</b> In Rajsamand's marble belt, many workers cough for years and say "bas khaansi hai". A chart of real numbers helps a family decide to go for a free check-up.</p>
