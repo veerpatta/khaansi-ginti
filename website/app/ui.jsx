@@ -1,5 +1,5 @@
 "use client";
-// Small screen pieces used by the app and the big screen: what is happening right now, and which mic.
+// Small screen pieces used by both pages: what is happening right now, and which mic.
 import { useEffect, useState } from "react";
 
 export function Lungs() {

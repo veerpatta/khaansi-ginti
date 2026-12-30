@@ -3,13 +3,14 @@ import COUGH_BRAIN from "./learned_cough_ear.json";
 // 1 CLEAN the steady room sound, 2 SLICE into 20 ms, 3 FIND bursts (split khu-khu-khu),
 // 4 JUDGE: rules + the AI ear (Google's YAMNet, runs inside this browser, sound never leaves)
 // 30 Dec (version 5): the old judge needed 96% and threw away many ordinary coughs. The new one is
-// trained on single bursts, hears the plain sound (not the cleaned one) and needs 70%.
+// trained on single bursts and hears the plain sound (not the cleaned one). Version 6, the same day, is
+// trained also on real labelled coughs, laughs and throat clearing, and needs 65%.
 export const RATE = 16000;
 export const SLICE_SECONDS = 0.02;
 export const START_DB = 6, END_DB = 4, PEAK_DB = 8, NEW_BLAST_DB = 10;
 export const SHORTEST_COUGH = 0.06;   // rule 1: loud part shorter = clap or knock
 export const LONGEST_COUGH = 1.2;     // rule 2: longer = talking or music
-export const AI_SAYS_COUGH = 0.7;     // rule 3 (v5): our trained cough brain's score for the burst
+export const AI_SAYS_COUGH = 0.65;    // rule 3 (v6): our trained cough brain's score for the burst
 export const AI_SAYS_COUGH_CLEANED = 0.93;   // second listen with the room sound removed: coughs in a noisy hall
 export const TALKING = 0.25, NO_COUGH = 0.005, AI_SAYS_COUGH_IN_TALK = 0.93;   // if the AI ear hears talking and no cough at all, we need to be much surer
 // 23 Dec: the AI ear's files are served by this website itself (/ai), so the browser can keep them
@@ -145,6 +146,9 @@ export function setRulesOnly(on = true) { rulesOnly = on; }
 // A clap or knock that is a little longer than rule 1 allows: very short, and the AI ear hears no cough
 // in it at all. It needs a very sure score to count (30 Dec: claps were being counted).
 export const CLAP_LENGTH = 0.18, SAME_COUGH_GAP = 0.25;   // two "coughs" starting this close are one
+// A cough's own after-sound can be cut off as a second piece: it touches the cough (1 slice), is 0.12 s
+// or shorter and at least 2 dB softer. It belongs to that cough (30 Dec: 3 coughs were shown as 4).
+export const TAIL_GAP = 1, TAIL_LENGTH = 6, TAIL_DB = 2;
 // Our own small cough brain. It reads the AI ear's 521 sound scores for the 1 second around the
 // loudest moment of the burst, plus how strong and how long the burst is.
 // The second is made equally loud first, so a far or soft cough is heard like a near one.
@@ -176,6 +180,7 @@ export async function countCoughs(samples, rate, startDb = START_DB) {
   if (!loud.length) return { coughs: 0, events: [], loud: [], line: 0, ai: !!ear };
   const room = Math.max(percentile(loud, 50), -90);
   const events = [], size = Math.floor(RATE * SLICE_SECONDS);
+  let lastEnd = -99, lastTop = 0;              // where the newest cough ends (slice) and how loud it was
   for (const [s, e] of findBursts(loud, room, startDb)) {
     let top = -999, pk = 0; for (let k = s; k <= e; k++) if (loud[k] > top) { top = loud[k]; pk = k - s; }
     if (top < room + PEAK_DB) continue;
@@ -199,9 +204,13 @@ export async function countCoughs(samples, rate, startDb = START_DB) {
       [isCough, reason] = score >= need ? [true, "Cough"] : [false, "AI: not a cough"];
     }
     const before = events.findLast(c => c.isCough);
-    if (isCough && before && s * SLICE_SECONDS - before.at < SAME_COUGH_GAP) {   // the same cough in two pieces: one yellow line
-      before.length = +((e + 1) * SLICE_SECONDS - before.at).toFixed(2); continue;
+    if (isCough && before) {
+      const tail = s - lastEnd - 1 <= TAIL_GAP && e - s + 1 <= TAIL_LENGTH && lastTop - top >= TAIL_DB;
+      if (tail || s * SLICE_SECONDS - before.at < SAME_COUGH_GAP) {   // the same cough in two pieces: one yellow line
+        before.length = +((e + 1) * SLICE_SECONDS - before.at).toFixed(2); lastEnd = e; continue;
+      }
     }
+    if (isCough) [lastEnd, lastTop] = [e, top];
     events.push({ at: +(s * SLICE_SECONDS).toFixed(2), length: +length.toFixed(2), score: +score.toFixed(2), isCough, reason, ...extra });
   }
   return { coughs: events.filter(e => e.isCough).length, events, loud: Array.from(loud), line: room + startDb, room, ai: !!ear, clean: x };
