@@ -1,17 +1,18 @@
 // sw.js - keeps Khaansi Ginti working with no internet (23 Dec 2026).
-// New screens 29 Dec 2026: any change in this file makes the browser save both pages again.
-// New cough brain and yellow lines 30 Dec 2026 (big screen recounts the whole round).
+// One simple screen 30 Dec 2026: any change in this file makes the browser save both pages again.
+// The big screen page /stage is gone; /more has the other tools.
 // The first visit saves the pages and the AI ear (about 26 MB) in the browser. Later visits work offline.
 // Sound is never stored here: only the app's own files.
 const CACHE = "kg-v1";
-const FIRST = ["/", "/stage", "/vpps-logo.png", "/ai/yamnet.tflite", "/ai/audio_wasm_internal.js", "/ai/audio_wasm_internal.wasm"];
+const FIRST = ["/", "/more", "/vpps-logo.png", "/ai/yamnet.tflite", "/ai/audio_wasm_internal.js", "/ai/audio_wasm_internal.wasm"];
 // Each page also needs its own program files. Their names are written in the page, and some in those files,
 // so we read the names there and save them too. Then BOTH pages open with no internet after ONE visit.
 const names = text => [...new Set(text.match(/static\/[\w./~-]+\.(js|css)/g) || [])].map(n => "/_next/" + n);
 async function saveAll() {
   const c = await caches.open(CACHE);
   const save = async f => { const old = await c.match(f); if (old) return old.text(); const r = await fetch(f); if (r.ok) await c.put(f, r.clone()); return r.ok ? r.text() : ""; };
-  for (const page of ["/", "/stage"]) {
+  await c.delete("/stage");
+  for (const page of ["/", "/more"]) {
     await c.add(page);                                     // internet lost here? The browser tries again at the next visit
     for (const f of names(await (await c.match(page)).text())) for (const more of names(await save(f))) await save(more);
   }

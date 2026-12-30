@@ -1,5 +1,5 @@
 import "./globals.css";
-export const metadata = { title: "Khaansi Ginti · Night cough counter", description: "Counts coughs at night, on your own device. A school student's project." };
+export const metadata = { title: "Khaansi Ginti · Cough counter", description: "Counts coughs at night, on your own device. A school student's project." };
 export const viewport = { width: "device-width", initialScale: 1, themeColor: "#0b3d6b" };
 // Weak internet can lose one of our own files, and then every button on the page stays dead.
 // So the page opens itself again, up to 3 times. After that it says so and shows a button.

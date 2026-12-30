@@ -1,5 +1,5 @@
 """
-khaansi_brain.py  -  the BRAIN of Khaansi Ginti (Cough Counter)   - version 5 (30 Dec, retrained cough brain)
+khaansi_brain.py  -  the BRAIN of Khaansi Ginti (Cough Counter)   - version 6 (30 Dec, also trained on real labelled coughs)
 Made by Crystal Pamecha, Class 8, Shri Veer Patta Sr. Sec. School, Amet.
 
 The brain has no buttons. It only thinks, in 5 steps:
@@ -42,13 +42,14 @@ PEAK_DB = 8                 # the burst's loudest slice must be 8 dB above the r
 NEW_BLAST_DB = 10           # a dip of 10 dB and a jump back up = a NEW cough
 SHORTEST_COUGH = 0.06       # rule 1: loud part shorter than this = clap, knock, click
 LONGEST_COUGH = 1.2         # rule 2: longer than this without a new blast = talking, music
-AI_SAYS_COUGH = 0.70        # rule 3 (v5): our cough brain's score 0.70+ = cough
+AI_SAYS_COUGH = 0.65        # rule 3 (v6): our cough brain's score 0.65+ = cough
 AI_SAYS_COUGH_IN_TALK = 0.93  # it must be much surer when the AI ear hears no cough in talking or a short bang
 AI_SAYS_COUGH_CLEANED = 0.93  # second listen, room sound removed: coughs in a noisy hall
 TALKING = 0.25              # the AI ear's "Speech" score from here up = someone is talking
 NO_COUGH = 0.005            # ...and its own "Cough" score below this = it hears no cough at all
 CLAP_LENGTH = 0.18          # a sound this short with no cough in it may be a clap
 SAME_COUGH_GAP = 0.25       # two "coughs" starting this close are one cough
+TAIL_GAP, TAIL_LENGTH, TAIL_DB = 1, 6, 2   # a cough's own after-sound: touching (1 slice), 0.12 s or less, 2 dB softer
 MAYBE_COUGH = 0.05          # "not sure" sounds Gemini may confirm
 
 MODEL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "yamnet.tflite")
@@ -291,14 +292,22 @@ def count_coughs(samples, rate, start_db=START_DB):
         return {"coughs": 0, "events": [], "loudness": [], "line": 0, "room": 0, "ai": False}
     room = room_level(loudness)
     events = []
+    last_end, last_top = -99, 0.0               # where the newest cough ends (slice) and how loud it was
     for start, end in find_bursts(loudness, room, start_db):
         if loudness[start:end + 1].max() < room + PEAK_DB:     # just touched the line
             continue
         is_cough, reason, score, extra = judge_burst(sound, raw, loudness, room, start, end)
         before = next((e for e in reversed(events) if e["is_cough"]), None)
-        if is_cough and before and start * SLICE_SECONDS - before["at"] < SAME_COUGH_GAP:
-            before["length"] = round((end + 1) * SLICE_SECONDS - before["at"], 2)   # same cough in two pieces
-            continue
+        top = float(loudness[start:end + 1].max())
+        if is_cough and before:
+            tail = (start - last_end - 1 <= TAIL_GAP and end - start + 1 <= TAIL_LENGTH
+                    and last_top - top >= TAIL_DB)
+            if tail or start * SLICE_SECONDS - before["at"] < SAME_COUGH_GAP:   # same cough in two pieces
+                before["length"] = round((end + 1) * SLICE_SECONDS - before["at"], 2)
+                last_end = end
+                continue
+        if is_cough:
+            last_end, last_top = end, top
         events.append({
             "at": round(start * SLICE_SECONDS, 2),      # seconds from start
             "length": round((end - start + 1) * SLICE_SECONDS, 2),

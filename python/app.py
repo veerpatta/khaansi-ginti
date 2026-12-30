@@ -125,7 +125,7 @@ with tab_test:
                 st.session_state["test_sound"] = brain.read_wav(clip.getvalue())
         st.info("Rule 1: loud part shorter than 0.06 s = clap or knock.  "
                 "Rule 2: longer than 1.2 s = talking.  "
-                "Rule 3: the AI ear (YAMNet, on this laptop) listens, and our own trained cough brain gives a cough score. 0.70 or more = cough "
+                "Rule 3: the AI ear (YAMNet, on this laptop) listens, and our own trained cough brain gives a cough score. 0.65 or more = cough "
                 "(0.93 if it hears no cough at all in talking or in a very short bang). "
                 "Not sure? It listens once more with the room noise removed, and counts it only at 0.93 or more.")
         if brain.load_ai_ear() is None:

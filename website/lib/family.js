@@ -2,7 +2,7 @@
 // We keep a few cough fingerprints (12 numbers each) of that person. Never any sound.
 import { fingerprint, decide, bursts } from "./whose.js";
 
-const OWNER = "kg_owner", OLD = "kg_family", NIGHTS = "kg_wholog2", MIC = "kg_mictest", MED = "kg_med";
+const OWNER = "kg_owner", OLD = "kg_family", NIGHTS = "kg_wholog2", MED = "kg_med";
 export const MAX_PRINTS = 6;
 const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "") ?? d; } catch { return d; } };
 const put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -36,14 +36,6 @@ export function addNight(night, split) {
   put(NIGHTS, l); return l;
 }
 export function clearNights() { put(NIGHTS, {}); }
-
-// Finale mic test: the person coughs 10 times, other people 20 times.
-// Pass: at least 8 of 10 counted as the person, at most 4 of 20 others counted as the person.
-export function readMic() { return get(MIC, { mine: { me: 0, all: 0 }, others: { me: 0, all: 0 } }); }
-export function addMic(who, split) {
-  const m = readMic(); m[who].me += split.me; m[who].all += split.me + split.other + split.unsure; put(MIC, m); return m;
-}
-export function clearMic() { const m = { mine: { me: 0, all: 0 }, others: { me: 0, all: 0 } }; put(MIC, m); return m; }
 
 // "Medicine started" marks: {night: true}
 export function readMed() { return get(MED, {}); }
